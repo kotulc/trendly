@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowDownToLine, ArrowUpToLine, CircleHelp, FolderOpen, Github, Layers3, Link2, List, Moon, Plus, RefreshCw, Rss, Settings, Sun, Trash2, X } from 'lucide-react'
 import Feed, { entryMediaType, FeedCard, type FeedEntry } from './feed/Feed'
-import { exampleRepository, importFolder, loadRepository, normalizeSubscriptions, openFolder, publicationPath, remoteRepository, repoAsset, website, type Commit, type ConfigChange, type ConfigFile, type Repository, type Snapshot, type Subscription } from './repository'
+import { exampleRepository, importFolder, loadRepository, normalizeSubscriptions, openFolder, publicationPath, remoteRepository, repoAsset, siteFeedPosts, website, type Commit, type ConfigChange, type ConfigFile, type Repository, type Snapshot, type Subscription } from './repository'
 import { ConfigDialog, type PendingConfigChange } from './ConfigDialog'
-import { feedSettings, sameFeedSettings, sourceProxyUrl, subscriptionDrafts, updateFeedSettings, updatePostDrafts, updateSourceProxy, updateSubscriptions, type FeedSettings, type SubscriptionDraft } from './config'
+import { feedSettings, sameFeedSettings, siteFeedFromSettings, sourceProxyUrl, subscriptionDrafts, updateFeedSettings, updatePostDrafts, updateSourceProxy, updateSubscriptions, type FeedSettings, type SubscriptionDraft } from './config'
 import { PublicationDialog, type PublicationCommit } from './PublicationDialog'
 import { ModalDialog } from './ModalDialog'
 import { feedFormatHint, fetchFeed, type FeedFormat } from './rss'
@@ -291,6 +291,13 @@ export function App() {
   const feedYaml = snapshot?.configs['feeds.yaml']
   const siteYaml = snapshot?.configs['mndsite.yaml']
   const savedFeedSettings = useMemo(() => feedSettings(siteYaml), [siteYaml])
+  const previewFeed = useMemo(() => {
+    if (feedSettingsEdit) {
+      try { return siteFeedFromSettings(feedSettingsEdit.value) }
+      catch { /* The YAML preview reports incomplete edits. */ }
+    }
+    return snapshot?.feed ?? null
+  }, [feedSettingsEdit, snapshot?.feed])
   const savedProxyUrl = useMemo(() => sourceProxyUrl(feedYaml), [feedYaml])
   const before = subscriptionEdits ? subscriptionEdits.before : feedYaml
   const savedSubscriptions = useMemo(() => subscriptionDrafts(before), [before])
@@ -346,7 +353,9 @@ export function App() {
     }
     return { ...post, draft, tags, facets, href: draft ? undefined : post.href }
   }) : savedPosts
-  const posts = previewPosts.map(withPostStatus)
+  const posts = (page === 'preview' && snapshot
+    ? siteFeedPosts(previewPosts, snapshot.contentRoot, previewFeed)
+    : previewPosts).map(withPostStatus)
   const query = search.trim().toLowerCase()
   const indexedScope = repo?.source === 'example' && (page === 'posts' || page === 'feeds') ? page : undefined
   const indexed = useIndexedSearch(indexedScope, query, tag, media)

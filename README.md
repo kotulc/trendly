@@ -11,7 +11,7 @@ Trendly is a browser-first workspace for previewing a site's Git-managed posts a
 
 ## Repository and publishing
 
-The host repository stores the site's posts and configuration. `mndsite.yaml` configures the published content directory, assets, and supported frontmatter settings. `feeds.yaml` stores the feed URLs Trendly subscribes to. Post frontmatter stores publisher and citation details for the post cards and filters.
+The host repository stores the site's posts and configuration. In `mndsite.yaml`, `content` defines the site tree, `feed.include` selects dated Markdown files or directories relative to that tree, and `feed.path` sets the public Feed URL. Trendly previews that selection in **Site feed**, and MndSite uses it for Feed and RSS. `feeds.yaml` stores external subscriptions. Post frontmatter stores publisher and citation details for the post cards and filters.
 
 mndsite can build a public site from the host repository and publish `rss.xml` when `rss.site_url` is set in `mndsite.yaml`. To read that site's published posts in **External feeds**, subscribe to the deployed `rss.xml` URL. Trendly and mndsite share the post card layout and can run independently. [mndsite](https://github.com/kotulc/mndsite)
 

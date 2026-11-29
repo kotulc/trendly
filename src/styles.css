@@ -174,8 +174,6 @@ h1 { font-size: clamp(1.9rem, 3vw, 2.375rem); letter-spacing: -.04em; line-heigh
 .repository-revision dd { margin: 0; overflow-wrap: anywhere; }
 .publication-buttons { display: flex; flex-wrap: wrap; justify-content: end; gap: .5rem; margin-top: .35rem; }
 .config-dialog { width: min(36rem, calc(100% - 2rem)); }
-.config-dialog .config-checkbox { display: flex; align-items: center; gap: .5rem; }
-.config-checkbox input { accent-color: var(--app-focus); }
 .subscription-editor { display: grid; gap: .6rem; }
 .subscription-editor fieldset { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: .55rem; min-width: 0; margin: 0; padding: .45rem .55rem .65rem; border: 1px solid var(--site-gray-200); border-radius: .3rem; }
 .subscription-editor legend { color: var(--site-gray-600); font-size: .8125rem; }

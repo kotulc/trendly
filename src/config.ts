@@ -1,10 +1,11 @@
 import { isMap, isSeq, parseDocument, type Node } from 'yaml'
 import { isDraftPath, website } from './repository'
+import { resolveSiteFeed } from './site-feed'
 
-export type FeedSettings = { section: string; expandable: boolean; siteUrl: string }
+export type FeedSettings = { path: string; include: string; siteUrl: string }
 
 export function sameFeedSettings(first: FeedSettings, second: FeedSettings) {
-  return first.section === second.section && first.expandable === second.expandable && first.siteUrl === second.siteUrl
+  return first.path === second.path && first.include === second.include && first.siteUrl === second.siteUrl
 }
 export type SubscriptionDraft = { id: number; originalIndex?: number; name: string; url: string }
 
@@ -23,25 +24,29 @@ function serialize(doc: ReturnType<typeof readYaml>, original?: string) {
 
 export function feedSettings(contents?: string): FeedSettings {
   const doc = readYaml(contents)
-  return { section: field(doc.get('feed_url')), expandable: doc.get('expandable_feed') === true,
+  const feed = resolveSiteFeed(doc.toJS() ?? {})
+  return { path: feed?.cards ? feed.path + '/' : '', include: (feed?.include ?? ['./']).join('\n'),
     siteUrl: field(doc.getIn(['rss', 'site_url'])) }
+}
+
+export function siteFeedFromSettings({ path, include }: FeedSettings) {
+  return resolveSiteFeed({ feed: {
+    ...(path.trim() && { path }),
+    include: include.split('\n').map(line => line.trim()).filter(Boolean),
+  } })!
 }
 
 export function updateFeedSettings(contents: string | undefined, values: FeedSettings) {
   const original = feedSettings(contents)
   const doc = readYaml(contents)
-  const section = values.section.trim().replace(/^\/+|\/+$/g, '')
-  if (values.expandable && (!/^[\w-]+(?:\/[\w-]+)*$/.test(section) || /^(none|default|auto)$/i.test(section))) {
-    throw new Error('The expandable feed needs a section path such as posts or updates/news.')
+  if (values.path !== original.path || values.include !== original.include) {
+    const feed = siteFeedFromSettings(values)
+    if (feed.path) doc.setIn(['feed', 'path'], feed.path + '/')
+    else if (doc.has('feed')) doc.deleteIn(['feed', 'path'])
+    doc.setIn(['feed', 'include'], feed.include)
+    doc.delete('feed_url')
+    doc.delete('expandable_feed')
   }
-  if (values.section !== original.section) {
-    if (section && section.split('/').some(part => !part || part === '.' || part === '..' || /[\\\0]/.test(part))) {
-      throw new Error('Enter a section path such as posts or updates/news.')
-    }
-    if (section) doc.set('feed_url', section)
-    else doc.delete('feed_url')
-  }
-  if (values.expandable !== original.expandable) doc.set('expandable_feed', values.expandable)
   if (values.siteUrl !== original.siteUrl) {
     const url = values.siteUrl.trim()
     const siteUrl = website(url)

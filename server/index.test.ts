@@ -8,6 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { JSDOM } from 'jsdom'
 import type { IndexedSearchResponse } from '../src/indexed-search'
 import { parseFeed } from '../src/rss'
+import { feedSettings, updateFeedSettings } from '../src/config'
+import { loadRepository, publicationPath, siteFeedPosts } from '../src/repository'
 import { startApi } from './index'
 
 const jsonFeed = JSON.stringify({
@@ -40,6 +42,39 @@ test('JSON Feed joins RSS and Atom in the shared reader', () => {
   } finally {
     window.close()
   }
+})
+
+test('Site feed previews dated Markdown independently of the public route', async () => {
+  const files = new Map([['mndsite.yaml', [
+    'title: Fixture', 'content: content', 'feed:', '  path: /news/feed/', '  include: [posts/, guide.md]',
+    'drafts: [content/posts/draft.md]',
+  ].join('\n')]])
+  const post = (path: string, dateField: string) =>
+    files.set(path, `---\ntitle: Fixture post\n${dateField}\n---\nPost content.`)
+  post('content/posts/new.md', 'date: 2026-10-10')
+  post('content/posts/draft.md', 'date: 2026-10-14')
+  post('content/guide.md', 'date: 2026-10-12')
+  post('content/posts/notes.md', 'updated_at: 2026-10-15')
+  post('content/posts-archive/old.md', 'date: 2026-10-11')
+  post('content/news/feed.md', 'date: 2026-10-03')
+  post('drafts/future.md', 'date: 2026-10-16')
+  const snapshot = await loadRepository({
+    label: 'Fixture', source: 'checkout', paths: () => [...files.keys()],
+    read: async path => files.get(path)!, asset: () => undefined,
+  })
+  const selected = siteFeedPosts(snapshot.posts, snapshot.contentRoot, snapshot.feed)
+  assert.deepEqual(selected.map(post => post.path), ['content/posts/draft.md', 'content/guide.md', 'content/posts/new.md'])
+  assert.equal(selected[0].draft, true)
+  assert.equal(publicationPath(snapshot, snapshot.posts.find(post => post.path === 'drafts/future.md')!),
+    'content/future.md')
+})
+
+test('Trendly can edit an older feed configuration using the shared path and include fields', () => {
+  const source = 'title: Fixture\nfeed_url: posts\nexpandable_feed: true\n'
+  assert.deepEqual(feedSettings(source), { path: '/posts/', include: 'posts/', siteUrl: '' })
+  const updated = updateFeedSettings(source, { path: '/news/', include: 'posts/\nguide.md', siteUrl: '' })
+  assert.match(updated, /feed:\s+path: \/news\/\s+include:\s+- posts\/\s+- guide.md/)
+  assert.doesNotMatch(updated, /feed_url|expandable_feed/)
 })
 
 test('the API refreshes edited posts and removes unpublished posts and unsubscribed items', async () => {

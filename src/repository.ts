@@ -1,6 +1,7 @@
 import { parse } from 'yaml'
 import type { FeedEntry, FeedSource } from './feed/Feed'
 import { card_meta } from './feed/card-meta.mjs'
+import { includesFeedPath, resolveSiteFeed, type SiteFeed } from './site-feed'
 
 export type Repository = {
   label: string
@@ -29,12 +30,12 @@ export type ConfigChange = { path: ConfigFile; before?: string; after: string }
 export type Commit = { oid: string; url: string }
 
 export type Subscription = { name: string; url: string }
-export type Post = FeedEntry & { route: string; tags: string[] }
+export type Post = FeedEntry & { route: string; tags: string[]; feedDate?: string }
 export type Snapshot = {
   title: string
   description: string
   contentRoot: string
-  section: string
+  feed: SiteFeed | null
   configs: Record<ConfigFile, string | undefined>
   posts: Post[]
   subscriptions: Subscription[]
@@ -97,6 +98,12 @@ function field(meta: Record<string, unknown>, mapping: unknown, defaults: string
   return keys.map(key => text(meta[String(key)])).find(Boolean) || ''
 }
 
+function publicationDate(value: string) {
+  const date = value.slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date ? date : undefined
+}
+
 function excerpt(body: string) {
   const paragraph = body.replace(/```[\s\S]*?```/g, '').split(/\n\s*\n/).map(block => block.trim())
     .find(block => block && !/^#{1,6}\s/.test(block))
@@ -126,15 +133,14 @@ function post(data: string, path: string, root: string, draft: boolean, config: 
   const name = relative.split('/').at(-1)!.replace(markdown, '')
   const route = relative.replace(markdown, '').replace(/(?:^|\/)(?:index|home)$/, '')
   const mapping = object(config.frontmatter)
-  const date = field(meta, mapping.date, ['date', 'published_at', 'updated_at']).slice(0, 10)
-  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date
+  const date = publicationDate(field(meta, mapping.date, ['date', 'published_at', 'updated_at']))
+  const feedDate = publicationDate(field(meta, mapping.date, ['date']))
   const title = field(meta, mapping.title, ['title']) || name.replace(/[-_]/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())
   const base = website(object(config.rss).site_url)
   const canonical = base && new URL(route.split('/').map(encodeURIComponent).join('/') + (route ? '/' : ''), base.replace(/\/*$/, '/')).href
   const card = card_meta(meta, object(mapping.facets), draft)
   return {
-    id: path, title, draft, route, path, body, date: validDate ? date : undefined,
+    id: path, title, draft, route, path, body, date, feedDate,
     summary: field(meta, mapping.description, ['description', 'desc']) || excerpt(body),
     ...card,
     tags: card.facets?.find(facet => facet.name === 'tags')?.values || [],
@@ -169,6 +175,7 @@ export async function loadRepository(repo: Repository): Promise<Snapshot> {
   if (!paths.includes('mndsite.yaml')) throw new Error('Choose a repository that contains mndsite.yaml at its root.')
   const siteYaml = await repo.read('mndsite.yaml')
   const config = object(yaml(siteYaml))
+  const feed = resolveSiteFeed(config)
   const content = normalize(text(config.content) || 'docs')
   if (content === undefined) throw new Error('The published content directory must be inside the repository.')
   const draftRoot = 'drafts'
@@ -196,7 +203,7 @@ export async function loadRepository(repo: Repository): Promise<Snapshot> {
     title: text(config.title) || repo.label, description: text(config.description) === 'none' ? '' : text(config.description),
     contentRoot: content,
     configs: { 'mndsite.yaml': siteYaml, 'feeds.yaml': feedsYaml },
-    section: text(config.feed_url).replace(/^\/+|\/+$/g, '').replace(/^(none|auto|default)$/, ''),
+    feed,
     posts, subscriptions, proxy: website(settings.proxy_url),
     rss: base && new URL('rss.xml', base.replace(/\/*$/, '/')).href,
     repoUrl: repo.repoUrl ?? website(config.repo_url),
@@ -204,17 +211,25 @@ export async function loadRepository(repo: Repository): Promise<Snapshot> {
   }
 }
 
+export function siteFeedPosts(posts: Post[], contentRoot: string, feed: SiteFeed | null) {
+  return posts.filter(post => post.feedDate && post.route && '/' + post.route !== feed?.path &&
+    !within(post.path, 'drafts') && within(post.path, contentRoot) &&
+    includesFeedPath(contentRoot ? post.path.slice(contentRoot.length + 1) : post.path, feed))
+}
+
 export function publicationPath(snapshot: Snapshot, entry: FeedEntry, requested?: string) {
-  const { contentRoot, section } = snapshot
+  const { contentRoot, feed } = snapshot
   if (!contentRoot || within(contentRoot, 'drafts')) throw new Error('Publishing requires a separate content directory outside drafts/.')
   const root = entry.draft ? 'drafts' : contentRoot
   if (!post_path(entry.path, root)) throw new Error('Choose a Markdown post from this repository.')
   const relative = entry.path.slice(root.length + 1)
-  const sectionPath = entry.draft && section && !relative.includes('/') ? `${section}/${relative}` : relative
+  const directory = feed?.include.length === 1 && feed.include[0] !== './' && feed.include[0].endsWith('/')
+    ? feed.include[0] : ''
+  const sectionPath = entry.draft && !relative.includes('/') ? directory + relative : relative
   const destinationRoot = entry.draft ? contentRoot : 'drafts'
   const destination = requested?.trim() ?? `${destinationRoot}/${sectionPath}`
   if (normalize(destination) !== destination || !post_path(destination, destinationRoot)) {
-    throw new Error('Check the feed section and content directory in mndsite.yaml.')
+    throw new Error('Choose a Markdown path inside the destination directory.')
   }
   return destination
 }

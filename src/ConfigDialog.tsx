@@ -107,8 +107,14 @@ export function ConfigDialog({ path, before, repo, pending, editor, prepareChang
         <p id="source-proxy-help">Used when a feed blocks direct browser requests. Leave blank to clear the proxy.</p>
       </>}
       {editing?.kind === 'feed' && <>
-        <label>Feed section<input value={editing.value.section} placeholder="posts" disabled={saving} onChange={event => editing.onChange({ ...editing.value, section: event.target.value })} /></label>
-        <label className="config-checkbox"><input type="checkbox" checked={editing.value.expandable} disabled={saving} onChange={event => editing.onChange({ ...editing.value, expandable: event.target.checked })} /> Expandable feed</label>
+        <label>Feed page path<input value={editing.value.path} placeholder="/feed/" disabled={saving}
+          aria-describedby="feed-path-help"
+          onChange={event => editing.onChange({ ...editing.value, path: event.target.value })} /></label>
+        <p id="feed-path-help">Leave this blank for an RSS-only feed.</p>
+        <label>Include Markdown<textarea rows={4} value={editing.value.include} placeholder="posts/"
+          disabled={saving} aria-describedby="feed-include-help"
+          onChange={event => editing.onChange({ ...editing.value, include: event.target.value })} /></label>
+        <p id="feed-include-help">Enter one file or folder per line, relative to the content directory. Use <code>./</code> to include all dated pages.</p>
         <label>Published site URL<input value={editing.value.siteUrl} placeholder="https://example.com" disabled={saving} onChange={event => editing.onChange({ ...editing.value, siteUrl: event.target.value })} /></label>
       </>}
       {!pending?.postTitle && <details className="config-preview" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
