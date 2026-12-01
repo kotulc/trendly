@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Fixture Friend</title>
+    <link>{{base}}/friend/</link>
+    <description>A second site that replies to the fixture site.</description>
+    <item>
+      <title>Re: the ridge comet</title>
+      <link>{{base}}/friend/reply/</link>
+      <guid>{{base}}/friend/reply/</guid>
+      <pubDate>Mon, 23 Nov 2026 00:00:00 GMT</pubDate>
+      <category>astronomy</category>
+      <description><![CDATA[<p>I saw <a href="{{base}}/site/comet/">the same comet</a> from the valley.</p>]]></description>
+    </item>
+  </channel>
+</rss>

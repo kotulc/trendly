@@ -1,0 +1,28 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Fixture Site",
+  "home_page_url": "{{base}}/site/",
+  "feed_url": "{{base}}/site/feed.json",
+  "_source": { "about": "http://source.scripting.com/", "blogroll": "{{base}}/site/feeds.opml" },
+  "items": [
+    {
+      "id": "{{base}}/site/comet/",
+      "url": "{{base}}/site/comet/",
+      "title": "Comet over the ridge",
+      "summary": "A bright comet seen from the ridge trail.",
+      "content_text": "A bright comet crossed the sky above the ridge trail tonight.",
+      "date_published": "2026-11-20T00:00:00Z",
+      "tags": ["astronomy"]
+    },
+    {
+      "id": "{{base}}/site/galaxy/",
+      "url": "{{base}}/site/galaxy/",
+      "external_url": "https://example.org/galaxy-talk",
+      "title": "Notes on a galaxy talk",
+      "summary": "Links from a talk about spiral galaxies.",
+      "content_text": "Notes from a talk about spiral galaxies.",
+      "date_published": "2026-11-22T00:00:00Z",
+      "tags": ["astronomy", "talks"]
+    }
+  ]
+}

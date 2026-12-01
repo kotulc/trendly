@@ -54,4 +54,5 @@ export default function Feed(props: {
   renderAction?: (entry: FeedEntry) => React.ReactNode
   initialExpanded?: string
   publicationControls?: boolean
+  onOpen?: (entry: FeedEntry) => void
 }): React.JSX.Element

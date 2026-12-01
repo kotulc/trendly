@@ -116,7 +116,7 @@ h1 { font-size: clamp(1.9rem, 3vw, 2.375rem); letter-spacing: -.04em; line-heigh
 .settings-actions { margin-bottom: 1.1rem; }
 .controls { border-bottom: 1px solid var(--site-gray-200); padding-bottom: .85rem; }
 .controls:empty { display: none; }
-.controls-end { display: inline-flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: .55rem .75rem; margin-inline-start: auto; }
+.page-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
 .count, .activity { color: var(--site-gray-600); font-size: .875rem; }
 .count { white-space: nowrap; }
 .activity { margin-top: 1rem; }
@@ -130,6 +130,11 @@ h1 { font-size: clamp(1.9rem, 3vw, 2.375rem); letter-spacing: -.04em; line-heigh
 .mnd-feed-row:has(> .mnd-feed-entry[open]) .mnd-feed-action { inset-block-start: 1.38rem; inset-inline-end: 1.12rem; }
 .post-action, .state-toggle { width: 5.1rem; min-height: 28px; padding: .22rem .3rem; background: transparent; font-size: .75rem; }
 .post-action svg { display: none; }
+.mnd-feed-row:has(.entry-actions) { --feed-action-space: 6.9rem; }
+.entry-actions { display: flex; gap: .15rem; justify-content: flex-end; }
+.entry-actions .icon-button { width: 1.75rem; height: 1.75rem; min-height: 0; color: var(--site-gray-600); }
+.entry-actions .icon-button[aria-pressed="true"] { color: light-dark(#983e00, #ffc084); }
+.entry-actions .icon-button[aria-pressed="true"] svg { fill: currentColor; fill-opacity: .2; }
 .state-toggle {
   --state-ink: light-dark(#983e00, #ffc084);
   width: var(--state-toggle-width);

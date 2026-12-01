@@ -1,5 +1,6 @@
-import { website, type Subscription } from './repository'
-import { entryMediaType, type FeedEntry, type FeedSource } from './feed/Feed'
+import { website, type Subscription } from './repository.js'
+import type { FeedEntry, FeedSource } from './feed/Feed'
+import { entryMediaType } from './feed/media.mjs'
 import { normalize_tags } from './feed/card-meta.mjs'
 
 const mediaNamespace = 'http://search.yahoo.com/mrss/'
@@ -128,7 +129,10 @@ function parseJsonFeed(raw: string, feed: Subscription, document: Document): Fee
     const itemId = text(item.id)
     if (!itemId || ids.has(itemId)) return []
     ids.add(itemId)
-    const href = feedUrl(text(item.url), feed.url) || feedUrl(text(item.external_url), feed.url)
+    const link = feedUrl(text(item.url), feed.url)
+    const external = feedUrl(text(item.external_url), feed.url)
+    const linked = external && external !== link ? external : undefined
+    const href = link || external
     const html = text(item.content_html)
     const body = text(item.content_text) || (html ? plain(html, document) : '')
     const summary = excerpt(text(item.summary) || body)
@@ -139,7 +143,9 @@ function parseJsonFeed(raw: string, feed: Subscription, document: Document): Fee
       return url ? [{ ...attachment(url, text(entry.mime_type)), title: text(entry.title) }] : []
     })
     const image = feedUrl(text(item.image), feed.url) || feedUrl(text(item.banner_image), feed.url)
-    const source = mediaSource(feed, attachments, href, image)
+    // A link post cites its external URL as the primary source.
+    const media = mediaSource(feed, attachments, linked || href, image)
+    const source = media && linked ? { ...media, title: 'Linked page', publisher: undefined } : media
     const primaryMedia = [source?.audio_url, source?.video_url, source?.image_url]
     const otherSources = attachments.filter(file => !primaryMedia.includes(file.url)).flatMap(file => {
       const additional = mediaSource(feed, [file], file.url)

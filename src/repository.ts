@@ -1,7 +1,7 @@
 import { parse } from 'yaml'
 import type { FeedEntry, FeedSource } from './feed/Feed'
 import { card_meta } from './feed/card-meta.mjs'
-import { includesFeedPath, resolveSiteFeed, type SiteFeed } from './site-feed'
+import { includesFeedPath, resolveSiteFeed, type SiteFeed } from './site-feed.js'
 
 export type Repository = {
   label: string
@@ -19,8 +19,8 @@ export type Repository = {
   writeConfig?: (change: ConfigChange) => Promise<void>
   publication?: {
     branch: string
-    move: (from: string, to: string, headline: string, token: string) => Promise<Commit>
-    writeConfig: (change: ConfigChange, token: string) => Promise<Commit>
+    move: (from: string, to: string, headline: string, auth: CommitAuth) => Promise<Commit>
+    writeConfig: (change: ConfigChange, auth: CommitAuth) => Promise<Commit>
   }
   dispose?: () => void
 }
@@ -28,6 +28,10 @@ export type Repository = {
 export type ConfigFile = 'mndsite.yaml' | 'feeds.yaml'
 export type ConfigChange = { path: ConfigFile; before?: string; after: string }
 export type Commit = { oid: string; url: string }
+export type CommitRequest = { repo: string; branch: string; head: string } &
+  ({ kind: 'move'; from: string; to: string } | { kind: 'config'; path: ConfigFile; after: string })
+// A pasted GitHub token, or a function that commits through the Trendly service.
+export type CommitAuth = string | ((request: CommitRequest) => Promise<Commit>)
 
 export type Subscription = { name: string; url: string }
 export type Post = FeedEntry & { route: string; tags: string[]; feedDate?: string }
@@ -41,6 +45,7 @@ export type Snapshot = {
   subscriptions: Subscription[]
   proxy?: string
   rss?: string
+  feedJson?: string
   repoUrl?: string
   color?: string
   typeset?: string
@@ -206,6 +211,7 @@ export async function loadRepository(repo: Repository): Promise<Snapshot> {
     feed,
     posts, subscriptions, proxy: website(settings.proxy_url),
     rss: base && new URL('rss.xml', base.replace(/\/*$/, '/')).href,
+    feedJson: base && new URL('feed.json', base.replace(/\/*$/, '/')).href,
     repoUrl: repo.repoUrl ?? website(config.repo_url),
     color: text(object(config.theme).color), typeset: text(object(config.theme).typeset),
   }
@@ -384,7 +390,7 @@ export async function remoteRepository(input: string, ref: string): Promise<Repo
     refresh: () => remoteRepository(address, ref),
     publication: branchHead ? {
       branch: branchName,
-      async move(from, to, headline, token) {
+      async move(from, to, headline, auth) {
         if (!paths.includes(from) || !markdown.test(from) || normalize(to) !== to || !markdown.test(to)) {
           throw new Error('Choose a valid Markdown source and destination.')
         }
@@ -392,16 +398,18 @@ export async function remoteRepository(input: string, ref: string): Promise<Repo
           (type !== 'tree' && to.startsWith(path + '/')))) {
           throw new Error(`${to} already exists or its path is blocked. Review the files in GitHub.`)
         }
+        if (typeof auth !== 'string') return auth({ repo: address, branch: branchName, head: commit.sha, kind: 'move', from, to })
         const contents = await base64(await fetchData(raw(from), response => response.blob()))
-        return commitFiles({ additions: [{ path: to, contents }], deletions: [{ path: from }] }, headline, token)
+        return commitFiles({ additions: [{ path: to, contents }], deletions: [{ path: from }] }, headline, auth)
       },
-      async writeConfig({ path, before, after }, token) {
+      async writeConfig({ path, before, after }, auth) {
         const node = tree.tree.find(entry => entry.path === path)
         if ((node && (node.type !== 'blob' || node.mode === '120000')) || (before === undefined) !== !node) {
           throw new Error(`Check the current ${path} in GitHub and refresh the branch.`)
         }
+        if (typeof auth !== 'string') return auth({ repo: address, branch: branchName, head: commit.sha, kind: 'config', path, after })
         const contents = await base64(new Blob([after], { type: 'text/yaml' }))
-        return commitFiles({ additions: [{ path, contents }] }, `Update ${path}`, token)
+        return commitFiles({ additions: [{ path, contents }] }, `Update ${path}`, auth)
       },
     } : undefined,
   }

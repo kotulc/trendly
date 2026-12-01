@@ -2,6 +2,7 @@ import { createElement, Fragment, useLayoutEffect, useRef, useState } from 'reac
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { normalize_tags } from './card-meta.mjs'
+import { entryMediaType, hosted_video, media_file_type, web_url } from './media.mjs'
 
 const media_labels = { article: 'Article', podcast: 'Podcast', youtube: 'YouTube', vimeo: 'Vimeo', audio: 'Audio', video: 'Video', image: 'Image', link: 'Source' }
 const post_icons = {
@@ -18,16 +19,6 @@ const prose_elements = new Set([
   'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
 ])
 const hidden_elements = new Set(['script', 'style', 'object', 'embed', 'template', 'noscript', 'svg', 'math', 'form'])
-
-function web_url(value, base) {
-  if (!value?.trim()) return null
-  try {
-    const url = new URL(value, base)
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url : null
-  } catch {
-    return null
-  }
-}
 
 function ExternalContent({ content, text }) {
   if (!content.html) return <p className="mnd-feed-plain">{text}</p>
@@ -71,54 +62,6 @@ function ExternalContent({ content, text }) {
   }
 
   return Array.from(template.content.childNodes, render)
-}
-
-function youtube_id(url) {
-  const host = url.hostname.replace(/^(www\.|m\.)/, '')
-  const id = host === 'youtu.be' ? url.pathname.split('/')[1]
-    : ['youtube.com', 'youtube-nocookie.com'].includes(host)
-      ? url.searchParams.get('v') || /^\/(?:shorts|embed|live)\/([^/]+)/.exec(url.pathname)?.[1]
-      : undefined
-  return /^[\w-]{11}$/.test(id || '') ? id : undefined
-}
-
-function hosted_video(url) {
-  const youtube = youtube_id(url)
-  if (youtube) return { provider: 'youtube', src: `https://www.youtube-nocookie.com/embed/${youtube}`,
-    href: `https://www.youtube.com/watch?v=${youtube}` }
-  const host = url.hostname.replace(/^www\./, '')
-  const match = host === 'vimeo.com' ? /^\/(\d+)(?:\/([\w-]+))?\/?$/.exec(url.pathname)
-    : host === 'player.vimeo.com' ? /^\/video\/(\d+)\/?$/.exec(url.pathname) : null
-  if (!match) return null
-  const [, id, path_hash] = match
-  const hash = path_hash || url.searchParams.get('h')
-  const params = new URLSearchParams({ dnt: '1' })
-  if (hash && /^[\w-]+$/.test(hash)) params.set('h', hash)
-  return { provider: 'vimeo', src: `https://player.vimeo.com/video/${id}?${params}`, href: `https://vimeo.com/${id}${params.has('h') ? `/${hash}` : ''}` }
-}
-
-function media_file_type(path) {
-  const filename = path?.split(/[?#]/, 1)[0] || ''
-  if (/\.(?:mp4|m4v|webm|ogv|mov)$/i.test(filename)) return 'video'
-  if (/\.(?:mp3|m4a|aac|oga|ogg|opus|wav|flac)$/i.test(filename)) return 'audio'
-}
-
-function post_type(entry, source, url) {
-  const kind = typeof source?.kind === 'string' ? source.kind.toLowerCase() : ''
-  const path = url?.pathname || ''
-  if (source?.video_url || (url && hosted_video(url)) || kind === 'video') return 'video'
-  if (source?.audio_url || ['podcast', 'audio'].includes(kind)) return 'audio'
-  const direct = media_file_type(path)
-  if (direct) return direct
-  if (kind === 'image' || /\.(?:jpe?g|png|gif|webp|svg|avif)$/i.test(path)) return 'image'
-  if (kind === 'article') return 'article'
-  if (!url && entry.cover) return 'image'
-  return url ? 'link' : 'article'
-}
-
-export function entryMediaType(entry) {
-  const source = entry.sources?.[0]
-  return post_type(entry, source, web_url(source?.url))
 }
 
 function reveal_offset({ top, bottom }, inset) {
@@ -348,7 +291,9 @@ function Post({ entry, open, focus_on_open, toggle, default_source, resolve_imag
   )
 }
 
-export default function Feed({ entries, defaultSource, resolveImage, resolveLink, renderAction, initialExpanded, publicationControls }) {
+export { entryMediaType }
+
+export default function Feed({ entries, defaultSource, resolveImage, resolveLink, renderAction, initialExpanded, publicationControls, onOpen }) {
   const [expanded, set_expanded] = useState(initialExpanded ?? null)
 
   return (
@@ -356,7 +301,10 @@ export default function Feed({ entries, defaultSource, resolveImage, resolveLink
       {entries.map(entry => {
         const post = <Post key={entry.id} entry={entry} open={expanded === entry.id}
           focus_on_open={initialExpanded === entry.id}
-          toggle={() => set_expanded(current => current === entry.id ? null : entry.id)}
+          toggle={() => {
+            if (expanded !== entry.id) onOpen?.(entry)
+            set_expanded(current => current === entry.id ? null : entry.id)
+          }}
           default_source={defaultSource} resolve_image={resolveImage} resolve_link={resolveLink}
           publication_controls={publicationControls} />
         const action = renderAction?.(entry)

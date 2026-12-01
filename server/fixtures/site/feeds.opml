@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Fixture Site subscriptions</title></head>
+  <body>
+    <outline type="rss" text="Fixture Friend" title="Fixture Friend" xmlUrl="{{base}}/friend/rss.xml" />
+  </body>
+</opml>

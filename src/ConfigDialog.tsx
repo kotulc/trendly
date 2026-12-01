@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { diffLines } from 'diff'
+import { ServiceError, type ServerCommit } from './account'
+import { CommitAccess, commitAuth } from './CommitAccess'
 import type { FeedSettings } from './config'
 import { ModalDialog } from './ModalDialog'
 import type { Commit, ConfigChange, ConfigFile, Repository } from './repository'
@@ -24,12 +26,13 @@ function inlineDiff(before: string | undefined, after: string) {
   })
 }
 
-export function ConfigDialog({ path, before, repo, pending, editor, prepareChange, onDiscard, onClose, onWrite }: {
+export function ConfigDialog({ path, before, repo, pending, editor, server, prepareChange, onDiscard, onClose, onWrite }: {
   path: ConfigFile
   before?: string
   repo: Repository
   pending?: PendingConfigChange
   editor?: SettingsEditor
+  server?: ServerCommit
   prepareChange?: () => ConfigChange
   onDiscard: () => void
   onClose: () => void
@@ -40,6 +43,7 @@ export function ConfigDialog({ path, before, repo, pending, editor, prepareChang
   const [exportChange, setExportChange] = useState<ConfigChange>()
   const [exportFile, setExportFile] = useState<{ change: ConfigChange; url: string }>()
   const [error, setError] = useState('')
+  const [code, setCode] = useState<string>()
   const [saving, setSaving] = useState(false)
   const canWrite = !!(repo.publication || repo.writeConfig)
   const fileChange = !canWrite ? pending?.change ?? exportChange : undefined
@@ -75,12 +79,11 @@ export function ConfigDialog({ path, before, repo, pending, editor, prepareChang
     const form = new FormData(event.currentTarget)
     setSaving(true)
     setError('')
+    setCode(undefined)
     try {
       const update = getChange()
       if (repo.publication) {
-        const token = String(form.get('token') || '').trim()
-        if (!token) throw new Error('Enter a GitHub token with repository write access.')
-        onWrite(await repo.publication.writeConfig(update, token))
+        onWrite(await repo.publication.writeConfig(update, commitAuth(server, form)))
       } else if (repo.writeConfig) {
         await repo.writeConfig(update)
         onWrite()
@@ -88,6 +91,7 @@ export function ConfigDialog({ path, before, repo, pending, editor, prepareChang
         setExportChange(update)
       }
     } catch (failure) {
+      setCode(failure instanceof ServiceError ? failure.code : undefined)
       setError(failure instanceof Error ? failure.message : 'Unable to save the changes. Refresh before retrying.')
     } finally { setSaving(false) }
   }
@@ -125,7 +129,7 @@ export function ConfigDialog({ path, before, repo, pending, editor, prepareChang
           : before?.trim() ? <pre className="yaml-diff" aria-label="Saved settings YAML" tabIndex={0}>{before}</pre>
             : <p>No saved config.</p>)}
       </details>}
-      {repo.publication && canSave && <label>GitHub personal access token<input type="password" name="token" autoComplete="off" disabled={saving} required /></label>}
+      {repo.publication && canSave && <CommitAccess server={server} code={code} saving={saving} />}
       {error && <p role="alert">{error}</p>}
       <div className="publication-buttons">
         <button className="button" type="button" disabled={saving} onClick={canDiscard ? onDiscard : onClose}>
