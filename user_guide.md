@@ -32,7 +32,7 @@ Browsing public repositories requires no token. Saving works on public repositor
 | Signed in with GitHub, and the service has a GitHub App | Commits as your account. If asked, select **Grant access on GitHub**, choose the repository, and save again. |
 | Signed out, or no GitHub App or service | Paste a personal access token in the save dialog. A fine-grained token needs **Contents** read and write access to the repository. Trendly sends it directly to GitHub for that operation. |
 
-To set up the GitHub App, see [GitHub sign-in](testing.md#github-sign-in). Saving through your account moves posts up to about 1 MB. Trendly submits a commit against the loaded branch head, so a concurrent push requires you to refresh and review the change again. GitHub branch protection still applies. Tags and commit SHAs open for browsing. [GitHub token permissions](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents) · [GitHub commit API](https://docs.github.com/en/graphql/reference/commits#createcommitonbranch)
+To set up the GitHub App, see [GitHub sign-in](testing.md#github-sign-in). Saving through your account edits posts and config files up to about 1 MB. Trendly submits a commit against the loaded branch head, so a concurrent push requires you to refresh and review the change again. GitHub branch protection still applies. Tags and commit SHAs open for browsing. [GitHub token permissions](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents) · [GitHub commit API](https://docs.github.com/en/graphql/reference/commits#createcommitonbranch)
 
 ## Browse and preview
 
@@ -42,8 +42,8 @@ In **External feeds**, signed-in search shows ranked results with matching excer
 
 In **Posts** and **Site feed**, select a publisher or citation in the sidebar to filter the cards. Select **All publishers** to clear that filter.
 
-- **Posts** shows the repository's Markdown. Search the text or filter by tag or status. Tags and metadata chips such as `essay` appear beside the media chip in lowercase, with spaces between words. Select the `draft` tag to see unpublished posts. Select a post to open it at full column width and see its summary and content.
-- **Site feed** previews dated posts selected by `feed.include` in `mndsite.yaml` and uses the same filters as Posts. Selected files in the content directory can still appear as **Draft** for review. Select **Publish** or **Unpublish** to change their preview and **Save changes** to update the repository's draft list. Use **Posts** to work with the rest of the repository.
+- **Posts** shows the repository's Markdown. Search the text or filter by tag or status. Tags and metadata chips such as `essay` appear beside the media chip in lowercase, with spaces between words. Filter by the **Draft** status to see unpublished posts. Select a post to open it at full column width and see its summary and content.
+- **Site feed** previews dated posts selected by `feed.include` in `mndsite.yaml` and uses the same filters as Posts. Posts with `status: draft` appear as **Draft** for review. Select **Publish** or **Unpublish** to change their preview and **Save changes** to write the status to each post. Use **Posts** to work with the rest of the repository.
 - **External feeds** reads RSS, Atom, and JSON Feed subscriptions from `feeds.yaml`, or from **My subscriptions** when signed in. Select a subscription in the sidebar, search, filter by tags provided by the feed or by media type, and sort newest or oldest first. Opening an entry marks it read; use the envelope button to mark it unread. Signed in, use the bookmark and heart buttons to save entries. **Show entries** filters to **Unread**, or shows your **Bookmarks** or **Likes**, including entries that have left their feeds.
 - **Subscriptions** lists feeds by URL. Filter by subscription status or format, and sort by name or feed entry count. Expand a feed card to edit its subscription or inspect a loading error. Signed in, the subscription switch adds or removes the feed from your account immediately, and cards note feeds listed in the repository's `feeds.yaml` or recommended by your subscriptions.
 
@@ -65,8 +65,15 @@ With a read-only folder import, clicking the **Save changes** link starts the do
 
 Edit Markdown files in the repository. A live local checkout updates after the files are saved. For an imported snapshot, reopen the folder.
 
-The **Publish** and **Unpublish** buttons in **Site feed** change the preview in Trendly for the open workspace session. **Save changes** updates the `drafts` list in `mndsite.yaml` for posts in the content directory. You can save directly from Site feed. In the example workspace, try selecting **Publish** on **A quieter reading list**. mndsite builds with draft-list support omit entries in the draft list from the public site and RSS after a rebuild.
+Write each post where it will be published, with `status: draft` in its frontmatter until it is ready. mndsite leaves drafts out of the public site, search, and feeds.
 
-Files in the separate `drafts/` directory publish by moving into the configured content directory. Trendly can commit that move from **Posts** on a writable GitHub branch. In a local checkout, move the Markdown into the content directory. Drafts in public repositories remain visible on GitHub. Keep draft-only assets outside the published asset directories. A post needs a valid publication date and a path selected by `feed.include` to appear in the public feed.
+| Action | Edit to the post | Result after the next build |
+|---|---|---|
+| Publish | Removes `status: draft`; adds today's `date` if none is set | Page, Feed, RSS, and JSON Feed |
+| Unpublish | Sets `status: draft` | Removed from the public site and feeds |
+
+The file and its URL never change, so republishing keeps the same RSS item ID. The **Publish** and **Unpublish** buttons in **Site feed** change the preview for the open workspace session, and **Save changes** writes the pending edits to the posts, together with any feed settings change. In **Posts**, the publish button saves one post right away. Both work with a local folder that has write access or a writable GitHub branch, which receives a single commit. In the example workspace, try selecting **Publish** on **A quieter reading list**.
+
+Drafts in public repositories remain visible on GitHub. Asset files are published whether or not the posts using them are drafts. A post needs a valid publication date and a path selected by `feed.include` to appear in the public feed.
 
 Set `feed.path` to the public Feed URL path and use `feed.include` to choose content-relative paths in `mndsite.yaml`. Add `rss.site_url` with the full public base URL to generate `rss.xml` and `feed.json`. MndSite also publishes the subscriptions in `feeds.yaml` as `feeds.opml`, the site's recommended feeds. Once MndSite deploys the site, open **Subscriptions** and use the subscription switch beside the host site's feed URL. [MndSite](https://github.com/kotulc/mndsite)

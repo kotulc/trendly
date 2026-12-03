@@ -1,24 +1,8 @@
-export type SiteFeed = { path: string; include: string[]; cards: boolean }
+export type SiteFeed = { path: string; include: string[] }
 
 export function resolveSiteFeed(config: Record<string, unknown>): SiteFeed | null {
   const raw = config.feed
-  if (raw == null) {
-    if (config.expandable_feed !== undefined && typeof config.expandable_feed !== 'boolean') {
-      throw new Error("mndsite.yaml: 'expandable_feed' must be true or false")
-    }
-    const value = typeof config.feed_url === 'string' ? config.feed_url.trim() : ''
-    const section = /^(?:none|auto|default)$/i.test(value) ? '' : value
-    const expandable = config.expandable_feed === true
-    if (!section) {
-      if (expandable) throw new Error("mndsite.yaml: 'expandable_feed' requires a 'feed_url' section")
-      return null
-    }
-    const directory = section.replace(/^\/+|\/+$/g, '')
-    if ((directory || expandable) && !/^[\w-]+(?:\/[\w-]+)*$/.test(directory)) {
-      throw new Error("mndsite.yaml: 'feed_url' must be a site section")
-    }
-    return { path: '/' + directory, include: [directory ? directory + '/' : './'], cards: expandable }
-  }
+  if (raw == null) return null
   const feed = raw as { path?: unknown; include?: unknown }
   if (typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(feed.include)) {
     throw new Error("mndsite.yaml: 'feed.include' must be a list of content-relative paths")
@@ -36,7 +20,7 @@ export function resolveSiteFeed(config: Record<string, unknown>): SiteFeed | nul
     }
     return entry.endsWith('/') || !/\.mdx?$/i.test(relative) ? relative + '/' : relative
   })
-  return { path: route ? '/' + route : '', include: [...new Set(include)], cards: !!route }
+  return { path: route ? '/' + route : '', include: [...new Set(include)] }
 }
 
 export function includesFeedPath(relative: string, feed: SiteFeed | null) {

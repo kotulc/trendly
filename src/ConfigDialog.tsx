@@ -6,12 +6,7 @@ import type { FeedSettings } from './config'
 import { ModalDialog } from './ModalDialog'
 import type { Commit, ConfigChange, ConfigFile, Repository } from './repository'
 
-export type PendingConfigChange = {
-  change: ConfigChange
-  action: 'Publish post' | 'Save changes'
-  postTitle?: string
-  successMessage?: string
-}
+export type PendingConfigChange = { change: ConfigChange; action: 'Save changes' }
 
 type SettingsEditor =
   | { kind: 'feed'; value: FeedSettings; onChange: (value: FeedSettings) => void }
@@ -49,7 +44,7 @@ export function ConfigDialog({ path, before, repo, pending, editor, server, prep
   const fileChange = !canWrite ? pending?.change ?? exportChange : undefined
   const editing = !pending && !fileChange ? editor : undefined
   const canSave = !!pending || !!prepareChange
-  const canDiscard = canSave && !pending?.postTitle
+  const canDiscard = canSave
 
   useEffect(() => {
     if (!fileChange) return
@@ -98,8 +93,7 @@ export function ConfigDialog({ path, before, repo, pending, editor, server, prep
 
   return <ModalDialog className="publication-dialog config-dialog" labelledBy="config-title" saving={saving} onClose={onClose}>
     <form onSubmit={write}>
-      <h2 id="config-title">{pending?.postTitle ? pending.action : sourceSettings ? 'Subscription settings' : 'Feed settings'}</h2>
-      {pending?.postTitle && <p><strong>{pending.postTitle}</strong></p>}
+      <h2 id="config-title">{sourceSettings ? 'Subscription settings' : 'Feed settings'}</h2>
       {repo.publication && canSave && <p>Save to <strong>{repo.label}</strong> on <code>{repo.publication.branch}</code>.</p>}
       {fileChange && <p>To save to your checkout, right-click <strong>Save changes</strong> and choose <strong>Save Link As</strong>. Replace <code>{path}</code> at the repository root, then reopen the folder.</p>}
       {editing?.kind === 'source' && <>
@@ -121,19 +115,19 @@ export function ConfigDialog({ path, before, repo, pending, editor, server, prep
         <p id="feed-include-help">Enter one file or folder per line, relative to the content directory. Use <code>./</code> to include all dated pages.</p>
         <label>Published site URL<input value={editing.value.siteUrl} placeholder="https://example.com" disabled={saving} onChange={event => editing.onChange({ ...editing.value, siteUrl: event.target.value })} /></label>
       </>}
-      {!pending?.postTitle && <details className="config-preview" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
+      <details className="config-preview" open={configOpen} onToggle={event => setConfigOpen(event.currentTarget.open)}>
         <summary><code>{path}</code></summary>
         {configOpen && (configError ? <p>{configError}</p> : configChange
           ? <pre className="yaml-diff" aria-label="YAML changes" tabIndex={0}>{inlineDiff(configChange.before, configChange.after).map(({ sign, line }, index) =>
               <span key={index} data-sign={sign}>{sign} {line}</span>)}</pre>
           : before?.trim() ? <pre className="yaml-diff" aria-label="Saved settings YAML" tabIndex={0}>{before}</pre>
             : <p>No saved config.</p>)}
-      </details>}
+      </details>
       {repo.publication && canSave && <CommitAccess server={server} code={code} saving={saving} />}
       {error && <p role="alert">{error}</p>}
       <div className="publication-buttons">
         <button className="button" type="button" disabled={saving} onClick={canDiscard ? onDiscard : onClose}>
-          {canDiscard ? 'Discard changes' : pending?.postTitle ? 'Cancel' : 'Close'}
+          {canDiscard ? 'Discard changes' : 'Close'}
         </button>
         {fileChange ? exportFile?.change === fileChange && <a className="button primary" href={exportFile.url} download={path}
           onClick={() => window.setTimeout(onClose, 0)}>Save changes</a>

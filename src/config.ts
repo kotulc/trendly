@@ -1,5 +1,5 @@
 import { isMap, isSeq, parseDocument, type Node } from 'yaml'
-import { isDraftPath, website } from './repository'
+import { website } from './repository'
 import { resolveSiteFeed } from './site-feed'
 
 export type FeedSettings = { path: string; include: string; siteUrl: string }
@@ -25,7 +25,7 @@ function serialize(doc: ReturnType<typeof readYaml>, original?: string) {
 export function feedSettings(contents?: string): FeedSettings {
   const doc = readYaml(contents)
   const feed = resolveSiteFeed(doc.toJS() ?? {})
-  return { path: feed?.cards ? feed.path + '/' : '', include: (feed?.include ?? ['./']).join('\n'),
+  return { path: feed?.path ? feed.path + '/' : '', include: (feed?.include ?? ['./']).join('\n'),
     siteUrl: field(doc.getIn(['rss', 'site_url'])) }
 }
 
@@ -44,8 +44,6 @@ export function updateFeedSettings(contents: string | undefined, values: FeedSet
     if (feed.path) doc.setIn(['feed', 'path'], feed.path + '/')
     else if (doc.has('feed')) doc.deleteIn(['feed', 'path'])
     doc.setIn(['feed', 'include'], feed.include)
-    doc.delete('feed_url')
-    doc.delete('expandable_feed')
   }
   if (values.siteUrl !== original.siteUrl) {
     const url = values.siteUrl.trim()
@@ -61,25 +59,6 @@ export function updateFeedSettings(contents: string | undefined, values: FeedSet
       if (isMap(rss) && rss.items.length > 1) throw new Error('Remove the RSS block in YAML directly to review its extra settings.')
       doc.delete('rss')
     }
-  }
-  return serialize(doc, contents)
-}
-
-export function updatePostDrafts(contents: string | undefined, changes: ReadonlyMap<string, boolean>) {
-  if ([...changes.keys()].some(path => !isDraftPath(path))) throw new Error('Choose repository-relative Markdown paths.')
-  const doc = readYaml(contents)
-  const paths = doc.get('drafts', true)
-  if (!isSeq(paths) && doc.get('drafts') != null) throw new Error('The draft settings must be a list of Markdown paths.')
-  const current = isSeq(paths) ? paths.toJSON() as string[] : []
-  const existing = new Set(current)
-  const added = [...changes].filter(([path, draft]) => draft && !existing.has(path)).map(([path]) => path)
-  const removed = current.some(path => changes.get(path) === false)
-  if (!added.length && !removed) return contents
-  if (isSeq(paths)) {
-    if (removed) paths.items = paths.items.filter((_, index) => changes.get(current[index]) !== false)
-    for (const path of added) paths.add(path)
-  } else {
-    doc.set('drafts', added)
   }
   return serialize(doc, contents)
 }

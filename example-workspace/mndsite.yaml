@@ -5,8 +5,6 @@ content: ./content
 feed:
   path: /posts/
   include: [posts/]
-drafts:
-  - content/posts/working-notes.md
 frontmatter:
   facets:
     format:

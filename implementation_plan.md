@@ -27,11 +27,11 @@ The initial explorer, standalone mndsite feed and RSS export, and Trendly previe
 ## 3. Bring the same feed into Trendly's working preview
 
 - Mount the shared feed view inside Trendly. Use working-tree files for local preview and the selected commit for remote browsing. Show which folder or repository revision is open so the user can tell what they are reviewing.
-- Show drafts from `drafts/` and content files listed in `mndsite.yaml` in Posts and Site feed. Keep draft bodies and draft-only assets out of the generated site and its feed data.
+- Show posts with `status: draft` in Posts and Site feed. Keep draft bodies out of the generated site and its feed data.
 - A live local checkout uses the browser's directory handle to check for Markdown, YAML, and asset changes while the tab is visible. It checks again when the tab becomes visible and keeps the last loaded snapshot if a scan fails during an edit. Browsers that import a folder snapshot can reload it with **Reopen folder**. mndsite's development watcher can remain independent.
 - Give Herder and other agents the repository layout and frontmatter conventions. An author or agent can create, edit, and promote posts through normal file operations and Git. Consider MCP only if a concrete workflow needs a notification beyond refresh or watch.
-- The current Posts actions can move Markdown between the draft and content trees in one GitHub commit. Section 7 replaces the file move in the publication workflow with a config change. Check the expected branch head before writing and let the existing push workflow deploy the commit.
-- Use the Site feed switches to change preview publication states immediately in the open workspace session. Offer an optional save that writes pending changes for posts in the content tree to the repository's draft list. mndsite applies the saved list during ingestion so excluded posts stay available in Trendly and are omitted from the public build.
+- Publish and unpublish by editing the post's frontmatter status in place (section 7). Check the expected branch head before writing and let the existing push workflow deploy the commit.
+- Use the Site feed switches to change preview publication states immediately in the open workspace session. Offer an optional save that writes the pending status edits to the posts. mndsite skips drafts during ingestion, so they stay available in Trendly and are omitted from the public build.
 - Use the same post filters and counts in Posts and Site feed. Show drafts by default in the working feed. Save feed settings through their controls. Offer YAML review as an optional preview for configuration changes.
 
 **Exit check.** Use one repository fixture containing published content and a draft. Compare the published post in both views. Edit the draft with an external tool, refresh or watch it update, then check the public build for the absence of the draft and its assets.
@@ -85,34 +85,14 @@ Implemented and verified locally; the deployed check on Vercel and Neon is in pr
 
 ## 7. Publish Markdown in place with Trendly and mndsite
 
-### Shared publication settings
+**Implemented.** mndsite's rules: folders are the site structure, frontmatter holds facts about one page, and `status: draft` unpublishes a page. Publication needs no config map, route override, or file move.
 
-- Keep Markdown and media in Git. Define a publication map in `mndsite.yaml`, keyed by repository-relative Markdown path. Each entry can record publication status, a public route, and a publication date. The source path identifies the file for editing. The route identifies the public page and supplies its RSS permalink.
-- Preserve existing defaults. Entries in the content tree are published by default, with paths in the existing `drafts` list treated as drafts. Entries under `drafts/` start as drafts. An explicit publication entry takes precedence in either location. Existing routes remain stable. On first publication from `drafts/`, suggest a route under the configured feed section and use the post's date or let the user set one. Keep the route and publication date when the post returns to draft so republishing restores its URL and RSS GUID.
-- Define the defaults and validation with one resolver and shared fixtures for both tools. Validate source paths, public routes, and route collisions against the assembled site. Report cases where a post can appear as a public page but is outside the RSS section or lacks a valid date.
+- **Publish.** Trendly removes `status: draft` and adds today's `date` when the post has none. **Unpublish** sets `status: draft`. The source path, route, and RSS item ID never change.
+- **Save.** Site feed batches status edits with any feed settings change. A local folder writes the files in place. A GitHub branch receives one commit against the expected head; through the service, the server reads each post at that head and applies only the status and date edit.
+- **Keys.** Status and date keys follow `frontmatter.facets.status.key` and `frontmatter.date` in `mndsite.yaml`.
+- **Open: sync the vendored feed.** `src/feed/Feed.jsx` and `feed.css` lag mndsite's `components/feed/`, which split the card into `FeedCard.jsx`. `card-meta.mjs` already matches.
 
-Illustrative configuration for publishing the original example path in place:
-
-```yaml
-publication:
-  drafts/working-notes.md:
-    status: published
-    route: posts/working-notes
-    published_at: 2026-11-21
-```
-
-### Trendly's authoring workflow
-
-- Use the same publication state in Posts and Site feed. Publish or unpublish with a single click in the working preview, with optional **Save changes** and **Discard changes** for the whole pending set. Give the user route and date controls when needed and show how the post will appear on the site and in RSS. Offer the YAML preview in settings.
-- Save one config update per batch. Write to an authorized local folder or commit to the selected writable GitHub branch with its expected head. Offer a config export for read-only folder imports. Keep pending edits available after a save conflict. Track preview, saved repository revision, and deployed revision as separate states so a successful config save is visible before the build completes.
-
-### mndsite's static build and rollout
-
-- Resolve the saved publication map during ingest and build pages, navigation, search metadata, the expandable feed, and RSS from the resulting published entries. Ingest explicitly published files from `drafts/` at their configured routes. Resolve relative links and media from the Markdown source directory and include the assets referenced by published entries. Keep unpublished content and draft-only assets out of the public output.
-- Include the built Git revision in static site metadata when available. Trendly can compare it with the saved revision on the deployment branch and show when the public build has caught up.
-- Ship support in mndsite first with fixtures for existing layouts. Update the builder version used by consuming sites, then enable the in-place workflow in Trendly. Keep mndsite buildable from Git and YAML on its own. Existing Git push workflows can build and deploy the generated static files.
-
-**Exit check.** Start with an undated Markdown post under `drafts/`. In Trendly, preview publication, set its route and date, and save. Build with mndsite and verify the page, expandable feed, and RSS. Unpublish and rebuild, then republish and verify the same URL and RSS GUID. Check that the source Markdown path and bytes stay the same throughout and that a stale GitHub branch produces a recoverable save conflict.
+**Exit check.** Start with a dated post marked `status: draft`. Build with mndsite and confirm it is absent. Publish it in Trendly, rebuild, and verify the page, Feed, and RSS. Unpublish and republish, then confirm the same URL and RSS item ID. A stale GitHub branch produces a recoverable save conflict.
 
 ## 8. Track reading, bookmarks, and signals
 

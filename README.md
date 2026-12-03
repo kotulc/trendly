@@ -16,7 +16,7 @@ The host repository stores the site's posts and configuration. In `mndsite.yaml`
 
 mndsite can build a public site from the host repository and publish `rss.xml` and `feed.json` when `rss.site_url` is set in `mndsite.yaml`. It also publishes the repository's `feeds.yaml` subscriptions as a `feeds.opml` blogroll of recommended feeds. To read that site's published posts in **External feeds**, subscribe to the deployed `feed.json` URL. Trendly and mndsite share the post card layout and can run independently. [mndsite](https://github.com/kotulc/mndsite)
 
-Use the **Site feed** switches to preview publication states in Trendly, then select **Save changes** whenever you want to keep those changes for posts in the content tree. mndsite builds with draft-list support omit content paths listed under `drafts` in `mndsite.yaml`. Files in `drafts/` can be published by moving them into the content tree. Keep draft-only media outside the published asset directories. The [user guide](user_guide.md) covers writing changes and deployment.
+Posts stay where they will be published. A post with `status: draft` in its frontmatter is a draft, and mndsite leaves it out of the public site and feeds. Use the **Site feed** switches to preview publication states in Trendly, then select **Save changes** to write them to the posts: publishing removes `status: draft` and adds today's `date` if the post has none, and unpublishing sets `status: draft`. The file and its URL never change. The [user guide](user_guide.md) covers writing changes and deployment.
 
 ## Run locally
 
@@ -50,7 +50,7 @@ The optional service adds accounts, the feed index, indexed search, and the feed
 
 Schema changes go in `server/schema.ts`; run `npm run db:generate` to write a migration to `drizzle/`. Local data resets with `npm run dev:reset`.
 
-**API.** `GET /api/search` takes `q`, `scope` (`subscriptions` or `all`), and optional `tag`, `media`, `from`, and `to`. Signed-in routes manage `/api/subscriptions`, `/api/recommendations`, `/api/actions`, and `/api/saved`. `POST /api/commits` saves a config file or moves a post on GitHub. `POST /api/sources` publishes a feed, and `GET /api/feed?url=` proxies indexed feeds.
+**API.** `GET /api/search` takes `q`, `scope` (`subscriptions` or `all`), and optional `tag`, `media`, `from`, and `to`. Signed-in routes manage `/api/subscriptions`, `/api/recommendations`, `/api/actions`, and `/api/saved`. `POST /api/commits` saves a config file, or post status edits with an optional `mndsite.yaml` change, on GitHub. `POST /api/sources` publishes a feed, and `GET /api/feed?url=` proxies indexed feeds.
 
 ## External subscriptions
 

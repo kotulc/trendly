@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowDownToLine, ArrowUpToLine, Bookmark, CircleHelp, FolderOpen, Github, Heart, Layers3, Link2, List, LogIn, LogOut, Mail, MailOpen, Moon, Plus, RefreshCw, Rss, Settings, Sun, Trash2, X } from 'lucide-react'
 import Feed, { entryMediaType, FeedCard, type FeedEntry } from './feed/Feed'
-import { exampleRepository, importFolder, loadRepository, normalizeSubscriptions, openFolder, publicationPath, remoteRepository, repoAsset, siteFeedPosts, website, type Commit, type ConfigChange, type ConfigFile, type Repository, type Snapshot, type Subscription } from './repository'
+import { exampleRepository, importFolder, loadRepository, normalizeSubscriptions, openFolder, remoteRepository, repoAsset, siteFeedPosts, website, type Commit, type ConfigChange, type ConfigFile, type Repository, type Snapshot, type Subscription } from './repository'
 import { ConfigDialog, type PendingConfigChange } from './ConfigDialog'
-import { feedSettings, sameFeedSettings, siteFeedFromSettings, sourceProxyUrl, subscriptionDrafts, updateFeedSettings, updatePostDrafts, updateSourceProxy, updateSubscriptions, type FeedSettings, type SubscriptionDraft } from './config'
-import { PublicationDialog, type PublicationCommit } from './PublicationDialog'
+import { feedSettings, sameFeedSettings, siteFeedFromSettings, sourceProxyUrl, subscriptionDrafts, updateFeedSettings, updateSourceProxy, updateSubscriptions, type FeedSettings, type SubscriptionDraft } from './config'
+import { PublicationDialog, type PublicationChange } from './PublicationDialog'
 import { ModalDialog } from './ModalDialog'
 import { feedFormatHint, fetchFeed, type FeedFormat } from './rss'
 import { proxyUrl, signIn, signOut, useAccount, useActions, useIndexedSearch, usePublication, useServerCommit, useSubscriptions, type AccountSubscription, type ActionKind, type SearchScope } from './account'
@@ -95,12 +95,12 @@ export function App() {
   const [sourceSelections, setSourceSelections] = useState<Record<PostView, string>>({ posts: '', preview: '' })
   const [previewDrafts, setPreviewDrafts] = useState(() => new Map<string, boolean>())
   const [loadingFeeds, setLoadingFeeds] = useState(false)
-  const [pendingPublication, setPendingPublication] = useState<{ entry: FeedEntry; destination: string }>()
-  const [publicationCommit, setPublicationCommit] = useState<PublicationCommit>()
+  const [pendingPublication, setPendingPublication] = useState<{ changes: PublicationChange[]; config?: ConfigChange }>()
+  const [publicationSaved, setPublicationSaved] = useState<{ commit?: Commit }>()
   const [configEditor, setConfigEditor] = useState<{
     path: ConfigFile; before?: string; repo: Repository; pending?: PendingConfigChange
   }>()
-  const [configSaved, setConfigSaved] = useState<{ path: ConfigFile; commit?: Commit; message?: string }>()
+  const [configSaved, setConfigSaved] = useState<{ path: ConfigFile; commit?: Commit }>()
   const [feedSettingsEdit, setFeedSettingsEdit] = useState<SettingsEdit<FeedSettings>>()
   const [proxyEdit, setProxyEdit] = useState<SettingsEdit<string>>()
   const [subscriptionEdits, setSubscriptionEdits] = useState<{ before?: string; feeds: SubscriptionDraft[]; removed: SubscriptionDraft[] }>()
@@ -177,7 +177,7 @@ export function App() {
         }))
       })
       if (replace) {
-        setPublicationCommit(undefined)
+        setPublicationSaved(undefined)
         setConfigSaved(undefined)
         setFeedSettingsEdit(undefined)
         setProxyEdit(undefined)
@@ -375,23 +375,15 @@ export function App() {
   }
 
   const savedPosts = snapshot?.posts || []
-  const draftChanges = new Map(savedPosts.flatMap(post => {
+  const draftChanges: PublicationChange[] = savedPosts.flatMap(post => {
     const draft = previewDrafts.get(post.id)
-    return draft !== undefined && draft !== !!post.draft && !post.path.startsWith('drafts/')
-      ? [[post.path, draft] as const] : []
-  }))
-  const feedChanges = !!feedSettingsEdit || draftChanges.size > 0
+    return draft !== undefined && draft !== !!post.draft ? [{ path: post.path, draft, title: post.title }] : []
+  })
+  const feedChanges = !!feedSettingsEdit || draftChanges.length > 0
   const previewPosts = page === 'preview' && previewDrafts.size > 0 ? savedPosts.map(post => {
     const draft = previewDrafts.get(post.id)
     if (draft === undefined || draft === !!post.draft) return post
-    const tags = post.tags.filter(tag => tag !== 'draft')
-    if (draft) tags.unshift('draft')
-    const facets = (post.facets ?? []).filter(facet => facet.name !== 'tags')
-    if (tags.length) {
-      const previous = post.facets?.find(facet => facet.name === 'tags')
-      facets.push({ name: 'tags', label: 'Tag', ...previous, values: tags })
-    }
-    return { ...post, draft, tags, facets, href: draft ? undefined : post.href }
+    return { ...post, draft, href: draft ? undefined : post.href }
   }) : savedPosts
   const posts = (page === 'preview' && snapshot
     ? siteFeedPosts(previewPosts, snapshot.contentRoot, previewFeed)
@@ -534,20 +526,16 @@ export function App() {
   }
 
   function preparePublication(entry: FeedEntry) {
-    if (!data) return
+    setError('')
+    setPendingPublication({ changes: [{ path: entry.path, draft: !entry.draft, title: entry.title }] })
+  }
+
+  // Status toggles save as post edits, together with any feed settings change.
+  function saveFeedChanges() {
+    if (!draftChanges.length) return saveConfigChanges(feedConfigChange)
+    setError('')
     try {
-      setError('')
-      if (entry.draft && !entry.path.startsWith('drafts/')) {
-        const path = 'mndsite.yaml'
-        const before = data.snapshot.configs[path]
-        const after = updatePostDrafts(before, new Map([[entry.path, false]]))
-        if (after === undefined || after === before) throw new Error('Refresh the workspace and try the publication change again.')
-        setConfigEditor({ path, before, repo: data.repo, pending: {
-          change: { path, before, after }, postTitle: entry.title, action: 'Publish post', successMessage: 'Post marked published.',
-        } })
-      } else {
-        setPendingPublication({ entry, destination: publicationPath(data.snapshot, entry) })
-      }
+      setPendingPublication({ changes: draftChanges, config: feedSettingsEdit ? feedConfigChange() : undefined })
     } catch (failure) { setError(message(failure)) }
   }
 
@@ -689,9 +677,9 @@ export function App() {
     setError('')
   }
 
-  async function finishConfigWrite(path: ConfigFile, repo: Repository, commit?: Commit, message?: string, savedPageSettings = true) {
-    setConfigSaved({ path, commit, message })
-    if (repo.refresh && await load(repo.refresh, false) && savedPageSettings) {
+  async function finishConfigWrite(path: ConfigFile, repo: Repository, commit?: Commit) {
+    setConfigSaved({ path, commit })
+    if (repo.refresh && await load(repo.refresh, false)) {
       if (path === 'feeds.yaml') {
         setSubscriptionEdits(undefined)
         setProxyEdit(undefined)
@@ -737,8 +725,7 @@ export function App() {
     if (feedSettingsEdit && !sameFeedSettings(feedSettingsEdit.original, savedFeedSettings)) {
       throw new Error('Feed settings changed on disk. Discard changes to use the latest version.')
     }
-    const updatedSettings = feedSettingsEdit ? updateFeedSettings(siteYaml, feedSettingsEdit.value) : siteYaml
-    const after = draftChanges.size ? updatePostDrafts(updatedSettings, draftChanges) : updatedSettings
+    const after = feedSettingsEdit ? updateFeedSettings(siteYaml, feedSettingsEdit.value) : siteYaml
     if (after === undefined || after === siteYaml) throw new Error('Make a feed settings change before saving.')
     return { path, before: siteYaml, after }
   }
@@ -827,27 +814,25 @@ export function App() {
                 <Settings size={15} aria-hidden="true" /> Subscription settings
               </button>}
             {(page === 'preview' ? feedChanges : sourceChanges) && <button className="button primary" disabled={busy}
-              onClick={() => saveConfigChanges(page === 'preview' ? feedConfigChange : sourceConfigChange)}>Save changes</button>}
+              onClick={() => page === 'preview' ? saveFeedChanges() : saveConfigChanges(sourceConfigChange)}>Save changes</button>}
             {(page === 'preview' ? feedChanges || previewDrafts.size > 0 : sourceChanges) && <button className="button" disabled={busy}
               onClick={page === 'preview' ? discardFeedChanges : discardSourceChanges}>Discard changes</button>}
             {page === 'preview' && snapshot?.rss && <a className="button" href={snapshot.rss} target="_blank" rel="noreferrer">
               <Rss size={15} aria-hidden="true" /> Published RSS
             </a>}
           </div>}
-          {page === 'preview' && previewDrafts.size > draftChanges.size && <p className="activity publication-save-note">
-            Use Posts to publish files from <code>drafts/</code>.
-          </p>}
           {error && !repositoryDialog && <div className="notice" role="alert"><CircleHelp size={18} />{error}</div>}
           {liveRefreshError && !error && <p className="notice" role="status">Showing the last loaded checkout. {liveRefreshError}</p>}
           {readingFeeds && accountMode && accountFeeds.error && <p className="notice" role="status">{accountFeeds.error}</p>}
           {page === 'sources' && publication?.error && <p className="notice" role="status">
             This repository’s feed is not in the Trendly index yet. {publication.error}</p>}
           {page === 'feeds' && indexed?.error && <p className="notice" role="status">Indexed search is unavailable. {indexed.error}</p>}
-          {repositoryPage && publicationCommit && <p className="notice" role="status">
-            Committed to GitHub. <a href={publicationCommit.url} target="_blank" rel="noreferrer">View commit {publicationCommit.oid.slice(0, 8)}</a>
+          {repositoryPage && publicationSaved && <p className="notice" role="status">
+            Saved publication changes.{publicationSaved.commit && <> <a href={publicationSaved.commit.url} target="_blank" rel="noreferrer">
+              View commit {publicationSaved.commit.oid.slice(0, 8)}</a></>}
           </p>}
           {configSaved && (page === 'preview' && configSaved.path === 'mndsite.yaml' || page === 'sources' && configSaved.path === 'feeds.yaml') &&
-            <p className="notice" role="status">{configSaved.message ?? `Saved ${configSaved.path}.`}
+            <p className="notice" role="status">{`Saved ${configSaved.path}.`}
               {configSaved.commit && <a href={configSaved.commit.url} target="_blank" rel="noreferrer">View commit {configSaved.commit.oid.slice(0, 8)}</a>}
             </p>}
           <div className="controls">
@@ -906,7 +891,7 @@ export function App() {
                   aria-label={`${action} ${entry.title}`} disabled={busy}
                   title={entry.draft ? 'Preview as published' : 'Preview as unpublished'}
                   onClick={() => togglePreviewPublication(entry.id)}>{action}</button>
-              } : data.repo.publication ? entry =>
+              } : data.repo.publication || data.repo.writePosts ? entry =>
                 <button className="button post-action" disabled={busy} onClick={() => preparePublication(entry)}
                   title={entry.draft ? 'Publish' : 'Unpublish'} aria-label={`${entry.draft ? 'Publish' : 'Unpublish'} ${entry.title}`}>
                   {entry.draft ? <ArrowUpToLine size={15} aria-hidden="true" /> : <ArrowDownToLine size={15} aria-hidden="true" />}
@@ -1027,12 +1012,13 @@ export function App() {
           </div>
         </form>
       </ModalDialog>}
-      {data?.repo.publication && pendingPublication && <PublicationDialog
-        entry={pendingPublication.entry} initialDestination={pendingPublication.destination}
-        snapshot={data.snapshot} repository={data.repo.label} publication={data.repo.publication} server={serverCommit}
-        onClose={() => setPendingPublication(undefined)} onCommit={commit => {
+      {data && pendingPublication && <PublicationDialog {...pendingPublication}
+        keys={data.snapshot.keys} repo={data.repo} server={serverCommit}
+        onClose={() => setPendingPublication(undefined)} onSaved={commit => {
+          if (pendingPublication.config) setFeedSettingsEdit(undefined)
           setPendingPublication(undefined)
-          setPublicationCommit(commit)
+          setPreviewDrafts(new Map())
+          setPublicationSaved({ commit })
           if (data.repo.refresh) void load(data.repo.refresh, false)
         }} />}
       {configEditor && <ConfigDialog {...configEditor} server={serverCommit}
@@ -1041,7 +1027,7 @@ export function App() {
           ? { kind: 'feed', value: feedSettingsEdit?.value ?? savedFeedSettings, onChange: editFeedSettings }
           : { kind: 'source', value: proxyEdit?.value ?? savedProxyUrl, onChange: editProxyUrl }}
         prepareChange={configEditor.path === 'mndsite.yaml'
-          ? feedChanges ? feedConfigChange : undefined
+          ? feedSettingsEdit ? feedConfigChange : undefined
           : sourceChanges ? sourceConfigChange : undefined}
         onDiscard={() => {
           if (configEditor.path === 'feeds.yaml') discardSourceChanges()
@@ -1050,7 +1036,7 @@ export function App() {
         }}
         onClose={() => setConfigEditor(undefined)} onWrite={commit => {
         setConfigEditor(undefined)
-        void finishConfigWrite(configEditor.path, configEditor.repo, commit, configEditor.pending?.successMessage, !configEditor.pending?.postTitle)
+        void finishConfigWrite(configEditor.path, configEditor.repo, commit)
       }} />}
     </div>
   )

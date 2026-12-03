@@ -1,6 +1,7 @@
 import { parse } from 'yaml'
 import type { FeedEntry, FeedSource } from './feed/Feed'
 import { card_meta } from './feed/card-meta.mjs'
+import { isDraft, setDraft, statusKeys, today, type PostChange, type StatusKeys } from './post-status.js'
 import { includesFeedPath, resolveSiteFeed, type SiteFeed } from './site-feed.js'
 
 export type Repository = {
@@ -17,9 +18,11 @@ export type Repository = {
   link?: (path: string) => string
   refresh?: () => Promise<Repository>
   writeConfig?: (change: ConfigChange) => Promise<void>
+  writePosts?: (changes: PostChange[], keys: StatusKeys) => Promise<void>
   publication?: {
     branch: string
-    move: (from: string, to: string, headline: string, auth: CommitAuth) => Promise<Commit>
+    // Post status edits, plus an optional mndsite.yaml change, in one commit.
+    commit: (posts: PostChange[], keys: StatusKeys, config: ConfigChange | undefined, headline: string, auth: CommitAuth) => Promise<Commit>
     writeConfig: (change: ConfigChange, auth: CommitAuth) => Promise<Commit>
   }
   dispose?: () => void
@@ -29,7 +32,8 @@ export type ConfigFile = 'mndsite.yaml' | 'feeds.yaml'
 export type ConfigChange = { path: ConfigFile; before?: string; after: string }
 export type Commit = { oid: string; url: string }
 export type CommitRequest = { repo: string; branch: string; head: string } &
-  ({ kind: 'move'; from: string; to: string } | { kind: 'config'; path: ConfigFile; after: string })
+  ({ kind: 'posts'; changes: PostChange[]; keys: StatusKeys; config?: { path: ConfigFile; after: string } } |
+   { kind: 'config'; path: ConfigFile; after: string })
 // A pasted GitHub token, or a function that commits through the Trendly service.
 export type CommitAuth = string | ((request: CommitRequest) => Promise<Commit>)
 
@@ -39,6 +43,7 @@ export type Snapshot = {
   title: string
   description: string
   contentRoot: string
+  keys: StatusKeys
   feed: SiteFeed | null
   configs: Record<ConfigFile, string | undefined>
   posts: Post[]
@@ -130,10 +135,11 @@ function post_source(value: unknown): FeedSource[] {
   }] : []
 }
 
-function post(data: string, path: string, root: string, draft: boolean, config: Record<string, unknown>, repo: Repository) {
+function post(data: string, path: string, root: string, keys: StatusKeys, config: Record<string, unknown>, repo: Repository) {
   const match = frontmatter.exec(data)
   const meta = match?.index === 0 ? object(yaml(match[1])) : {}
   const body = (match?.index === 0 ? data.slice(match[0].length) : data).replace(/^\s*#\s+.+\r?\n?/, '')
+  const draft = isDraft(meta, keys)
   const relative = root ? path.slice(root.length + 1) : path
   const name = relative.split('/').at(-1)!.replace(markdown, '')
   const route = relative.replace(markdown, '').replace(/(?:^|\/)(?:index|home)$/, '')
@@ -143,7 +149,7 @@ function post(data: string, path: string, root: string, draft: boolean, config: 
   const title = field(meta, mapping.title, ['title']) || name.replace(/[-_]/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase())
   const base = website(object(config.rss).site_url)
   const canonical = base && new URL(route.split('/').map(encodeURIComponent).join('/') + (route ? '/' : ''), base.replace(/\/*$/, '/')).href
-  const card = card_meta(meta, object(mapping.facets), draft)
+  const card = card_meta(meta, object(mapping.facets))
   return {
     id: path, title, draft, route, path, body, date, feedDate,
     summary: field(meta, mapping.description, ['description', 'desc']) || excerpt(body),
@@ -163,10 +169,6 @@ function post_path(path: string, root: string) {
     !path.split('/').some(part => /^(\.|_assets$|images$)/.test(part))
 }
 
-export function isDraftPath(path: unknown): path is string {
-  return typeof path === 'string' && !/[\\:\0]/.test(path) && normalize(path) === path && markdown.test(path)
-}
-
 async function parallel<T>(items: string[], callback: (path: string) => Promise<T>) {
   const results: T[] = []
   for (let index = 0; index < items.length; index += 10) {
@@ -183,18 +185,10 @@ export async function loadRepository(repo: Repository): Promise<Snapshot> {
   const feed = resolveSiteFeed(config)
   const content = normalize(text(config.content) || 'docs')
   if (content === undefined) throw new Error('The published content directory must be inside the repository.')
-  const draftRoot = 'drafts'
-  const draftPaths = config.drafts ?? []
-  if (!Array.isArray(draftPaths) || !draftPaths.every(isDraftPath)) {
-    throw new Error('mndsite.yaml: drafts must be a list of repository-relative Markdown paths.')
-  }
-  const configuredDrafts = new Set(draftPaths)
-  const files = paths.filter(path => post_path(path, content) && !within(path, draftRoot) ||
-    post_path(path, draftRoot))
+  const keys = statusKeys(config)
+  const files = paths.filter(path => post_path(path, content))
   const posts = await parallel(files, async path => {
-    const outsideContent = within(path, draftRoot)
-    try { return post(await repo.read(path), path, outsideContent ? draftRoot : content,
-      outsideContent || configuredDrafts.has(path), config, repo) }
+    try { return post(await repo.read(path), path, content, keys, config, repo) }
     catch (error) { throw new Error(`${path}: ${error instanceof Error ? error.message : 'Unable to read post'}`) }
   })
   posts.sort((a, b) => (b.date || '').localeCompare(a.date || '') || a.route.localeCompare(b.route) || a.id.localeCompare(b.id))
@@ -206,7 +200,7 @@ export async function loadRepository(repo: Repository): Promise<Snapshot> {
   const base = website(object(config.rss).site_url)
   return {
     title: text(config.title) || repo.label, description: text(config.description) === 'none' ? '' : text(config.description),
-    contentRoot: content,
+    contentRoot: content, keys,
     configs: { 'mndsite.yaml': siteYaml, 'feeds.yaml': feedsYaml },
     feed,
     posts, subscriptions, proxy: website(settings.proxy_url),
@@ -219,25 +213,8 @@ export async function loadRepository(repo: Repository): Promise<Snapshot> {
 
 export function siteFeedPosts(posts: Post[], contentRoot: string, feed: SiteFeed | null) {
   return posts.filter(post => post.feedDate && post.route && '/' + post.route !== feed?.path &&
-    !within(post.path, 'drafts') && within(post.path, contentRoot) &&
+    within(post.path, contentRoot) &&
     includesFeedPath(contentRoot ? post.path.slice(contentRoot.length + 1) : post.path, feed))
-}
-
-export function publicationPath(snapshot: Snapshot, entry: FeedEntry, requested?: string) {
-  const { contentRoot, feed } = snapshot
-  if (!contentRoot || within(contentRoot, 'drafts')) throw new Error('Publishing requires a separate content directory outside drafts/.')
-  const root = entry.draft ? 'drafts' : contentRoot
-  if (!post_path(entry.path, root)) throw new Error('Choose a Markdown post from this repository.')
-  const relative = entry.path.slice(root.length + 1)
-  const directory = feed?.include.length === 1 && feed.include[0] !== './' && feed.include[0].endsWith('/')
-    ? feed.include[0] : ''
-  const sectionPath = entry.draft && !relative.includes('/') ? directory + relative : relative
-  const destinationRoot = entry.draft ? contentRoot : 'drafts'
-  const destination = requested?.trim() ?? `${destinationRoot}/${sectionPath}`
-  if (normalize(destination) !== destination || !post_path(destination, destinationRoot)) {
-    throw new Error('Choose a Markdown path inside the destination directory.')
-  }
-  return destination
 }
 
 export function repoAsset(repo: Repository, value: string, entry: FeedEntry) {
@@ -309,6 +286,26 @@ export async function openFolder(picker: (options: { mode: 'read' }) => Promise<
       throw error
     }
   }
+  async function writePosts(changes: PostChange[], keys: StatusKeys) {
+    if (root.requestPermission && await root.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+      throw new Error('Allow write access to the selected folder to save the posts.')
+    }
+    const date = today()
+    for (const { path, draft } of changes) {
+      let directory: FileSystemDirectoryHandle = root
+      const parts = path.split('/')
+      for (const part of parts.slice(0, -1)) directory = await directory.getDirectoryHandle(part)
+      const file = await directory.getFileHandle(parts.at(-1)!)
+      const stream = await file.createWritable()
+      try {
+        await stream.write(setDraft(await (await file.getFile()).text(), draft, keys, date))
+        await stream.close()
+      } catch (error) {
+        await stream.abort().catch(() => {})
+        throw error
+      }
+    }
+  }
   async function scan() {
     const files = new Map<string, File>()
     async function walk(directory: Directory, prefix = '') {
@@ -320,7 +317,7 @@ export async function openFolder(picker: (options: { mode: 'read' }) => Promise<
       }
     }
     await walk(root)
-    return { ...localRepository(files, root.name, scan), writeConfig }
+    return { ...localRepository(files, root.name, scan), writeConfig, writePosts }
   }
   return scan()
 }
@@ -390,17 +387,20 @@ export async function remoteRepository(input: string, ref: string): Promise<Repo
     refresh: () => remoteRepository(address, ref),
     publication: branchHead ? {
       branch: branchName,
-      async move(from, to, headline, auth) {
-        if (!paths.includes(from) || !markdown.test(from) || normalize(to) !== to || !markdown.test(to)) {
-          throw new Error('Choose a valid Markdown source and destination.')
+      async commit(posts, keys, config, headline, auth) {
+        if (!posts.length || posts.some(({ path }) => !paths.includes(path) || !markdown.test(path))) {
+          throw new Error('Choose Markdown posts from this repository.')
         }
-        if (tree.tree.some(({ path, type }) => path === to || path.startsWith(to + '/') ||
-          (type !== 'tree' && to.startsWith(path + '/')))) {
-          throw new Error(`${to} already exists or its path is blocked. Review the files in GitHub.`)
+        const configFile = config && { path: config.path, after: config.after }
+        if (typeof auth !== 'string') {
+          return auth({ repo: address, branch: branchName, head: commit.sha, kind: 'posts', changes: posts, keys, config: configFile })
         }
-        if (typeof auth !== 'string') return auth({ repo: address, branch: branchName, head: commit.sha, kind: 'move', from, to })
-        const contents = await base64(await fetchData(raw(from), response => response.blob()))
-        return commitFiles({ additions: [{ path: to, contents }], deletions: [{ path: from }] }, headline, auth)
+        const date = today()
+        const additions = await Promise.all(posts.map(async ({ path, draft }) => ({
+          path, contents: await base64(new Blob([setDraft(await fetchData(raw(path), response => response.text()), draft, keys, date)])),
+        })))
+        if (configFile) additions.push({ path: configFile.path, contents: await base64(new Blob([configFile.after])) })
+        return commitFiles({ additions }, headline, auth)
       },
       async writeConfig({ path, before, after }, auth) {
         const node = tree.tree.find(entry => entry.path === path)

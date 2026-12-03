@@ -241,8 +241,7 @@ function Post({ entry, open, focus_on_open, toggle, default_source, resolve_imag
   const chips = publication_controls
     ? facets.filter(facet => facet.name === 'status').flatMap(facet => facet.values.map(value => ({ ...facet, value })))
     : facets.flatMap(facet => normalize_tags(facet.values)
-      .filter(value => (facet.name !== 'status' || !['draft', 'published', 'unpublished'].includes(value)) &&
-        (!entry.draft || value !== 'draft'))
+      .filter(value => facet.name !== 'status' || value !== 'draft')
       .map(value => ({ ...facet, value })))
   const show_draft_chip = entry.draft && !publication_controls
   const publication = entry.date && (!entry.draft || publication_controls)
