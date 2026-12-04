@@ -5,7 +5,7 @@ import type { FeedEntry } from '../src/feed/Feed'
 import { website } from '../src/repository.js'
 import type { Db } from './db.js'
 import { fetchFeed, type Fetcher } from './fetch.js'
-import { normalizeUrl, outboundLinks, parseOpml, parseSource } from './parse.js'
+import { discoverFeed, normalizeUrl, outboundLinks, parseOpml, parseSource } from './parse.js'
 import { itemLinks, items, recommendations, sources } from './schema.js'
 
 
@@ -19,7 +19,7 @@ export class RequestError extends Error {
 
 const maxBody = 50_000
 const linksPerDay = 25
-export const refreshAge = { cron: 60 * 60 * 1000, user: 15 * 60 * 1000 }
+export const refreshAge = { cron: 60 * 60 * 1000, user: 15 * 60 * 1000, ping: 60 * 1000 }
 
 // An item stays after leaving its feed while someone saved it or another source links to it.
 const retained = sql`(
@@ -116,9 +116,15 @@ export async function refreshSource(db: Db, source: Source, fetcher: Fetcher = f
   }
 }
 
-// Registers a feed URL, reading it first so only valid feeds enter the index; `publish` marks a site's own feed.
+// Feed URL advertised by a site's page, or undefined when the page cannot be read or has none.
+async function siteFeed(url: string, fetcher: Fetcher) {
+  const download = await fetcher(url).catch(() => undefined)
+  return download?.changed ? website(await discoverFeed(download.body, url)) : undefined
+}
+
+// Registers a site or feed URL, reading it first so only valid feeds enter the index; `publish` marks a site's own feed.
 export async function linkSource(db: Db,
-  input: { url?: unknown; userId: string; publish?: boolean; repoUrl?: unknown },
+  input: { url?: unknown; userId: string; publish?: boolean; repoUrl?: unknown; discovered?: boolean },
   fetcher: Fetcher = fetchFeed) {
   const url = website(input.url)
   if (!url) throw new RequestError('Enter an absolute HTTP or HTTPS feed URL.')
@@ -135,9 +141,11 @@ export async function linkSource(db: Db,
       .onConflictDoUpdate({ target: sources.url, set: { url } }).returning()
     source = await refreshSource(db, source, fetcher)
 
-    // A new URL that never parsed as a feed leaves the index again.
+    // A new URL that never parsed as a feed leaves the index; a site URL links the feed it advertises.
     if (!source.format) {
       await db.delete(sources).where(and(eq(sources.id, source.id), isNull(sources.format)))
+      const feed = input.discovered ? undefined : await siteFeed(url, fetcher)
+      if (feed && feed !== url) return linkSource(db, { ...input, url: feed, discovered: true }, fetcher)
       throw new RequestError(`The feed could not be read. ${source.error ?? ''}`.trim())
     }
   }
@@ -146,6 +154,17 @@ export async function linkSource(db: Db,
       .where(eq(sources.id, source.id)).returning()
   }
   return source.fetchedAt ? source : refreshSource(db, source, fetcher)
+}
+
+// Refreshes an indexed source named by its feed or site URL, at most once per `refreshAge.ping`.
+export async function pingSource(db: Db, url: unknown, fetcher: Fetcher = fetchFeed) {
+  const address = website(url)
+  if (!address) throw new RequestError('Send the site or feed URL.')
+  const [source] = await db.select().from(sources)
+    .where(or(eq(sources.url, address), eq(sources.siteUrl, address))).limit(1)
+  if (!source) throw new RequestError('The site is not indexed. Add its feed in Trendly first.', 404)
+  const recent = source.fetchedAt && Date.now() - source.fetchedAt.getTime() < refreshAge.ping
+  return recent ? source : refreshSource(db, source, fetcher)
 }
 
 // Refreshes stale sources a few at a time; `limit` keeps each run inside the function time limit.

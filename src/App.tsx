@@ -21,6 +21,7 @@ type PostView = 'posts' | 'preview'
 type SettingsEdit<T> = { original: T; value: T }
 
 const mediaLabels = { article: 'Article', audio: 'Audio', video: 'Video', image: 'Image', link: 'Link' }
+const providerNames: Record<string, string> = { github: 'GitHub', google: 'Google' }
 const feedFormatLabels: Record<FeedFormat, string> = { rss: 'RSS', atom: 'Atom', json: 'JSON Feed' }
 const postStatuses = ['Archived', 'Draft', 'Published']
 
@@ -754,8 +755,12 @@ export function App() {
             <button className="icon-button" aria-label={dark ? 'Light theme' : 'Dark theme'} onClick={() => setDark(!dark)}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
             {user ? <button className="icon-button" aria-label={`Sign out ${user.name}`} title={`Sign out ${user.name}`}
               onClick={() => void signOut()}><LogOut size={17} aria-hidden="true" /></button>
-              : backend && providers.includes('github') && <button className="icon-button" aria-label="Sign in with GitHub"
-                title="Sign in with GitHub" onClick={() => void signIn('github')}><LogIn size={17} aria-hidden="true" /></button>}
+              : backend && providers.map(provider => {
+                const label = `Sign in with ${providerNames[provider] ?? provider}`
+                return <button key={provider} className="icon-button" aria-label={label} title={label}
+                  onClick={() => void signIn(provider)}>{provider === 'github' && providers.length > 1
+                    ? <Github size={17} aria-hidden="true" /> : <LogIn size={17} aria-hidden="true" />}</button>
+              })}
           </div>
         </div>
       </header>
@@ -1003,7 +1008,7 @@ export function App() {
       {addingFeed && <ModalDialog className="publication-dialog" labelledBy="add-feed-title" saving={accountBusy} onClose={() => setAddingFeed(false)}>
         <form onSubmit={addAccountFeed}>
           <h2 id="add-feed-title">Add a subscription</h2>
-          <label>Feed URL<input name="url" type="url" placeholder="https://example.com/feed.json" required autoFocus disabled={accountBusy} /></label>
+          <label>Site or feed URL<input name="url" type="url" placeholder="https://example.com/" required autoFocus disabled={accountBusy} /></label>
           <label>Name<input name="name" placeholder="Feed title" disabled={accountBusy} /></label>
           {error && <p role="alert">{error}</p>}
           <div className="publication-buttons">

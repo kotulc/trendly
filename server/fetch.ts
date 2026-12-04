@@ -11,7 +11,7 @@ export type Fetcher = (url: string, validators?: Validators) => Promise<Download
 
 const maxBytes = 4 * 1024 * 1024
 const maxRedirects = 3
-const accept = 'application/feed+json, application/rss+xml, application/atom+xml, text/x-opml, application/xml, text/xml, application/json'
+const accept = 'application/feed+json, application/rss+xml, application/atom+xml, text/x-opml, application/xml, text/xml, application/json, text/html;q=0.5'
 
 // Rejects hosts that resolve to loopback, private, link-local, or other non-public ranges.
 async function assertPublic(url: URL) {

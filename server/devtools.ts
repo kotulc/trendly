@@ -12,7 +12,9 @@ import { session, user } from './schema.js'
 
 
 export const fixtureDir = '.trendly/fixtures'
-const types: Record<string, string> = { json: 'application/feed+json', opml: 'text/x-opml', xml: 'application/rss+xml' }
+const types: Record<string, string> = {
+  html: 'text/html', json: 'application/feed+json', opml: 'text/x-opml', xml: 'application/rss+xml',
+}
 
 // Enabled only by `npm run dev:full`; never on Vercel.
 export function devEnabled() {
@@ -70,10 +72,10 @@ export function mountDevTools(app: Hono<{ Variables: { services: Services; userI
     return c.json({ refreshed, pruned: await pruneSources(db) })
   })
 
-  // Serves `.trendly/fixtures`, replacing `{{base}}` with this route's absolute URL.
+  // Serves `.trendly/fixtures` (folder paths as `index.html`), replacing `{{base}}` with this route's absolute URL.
   app.get('/dev/fixtures/*', async c => {
-    const path = normalize(c.req.path.replace(/^\/api\/dev\/fixtures\//, ''))
-    if (path.startsWith('..') || !/\.(json|opml|xml)$/.test(path)) return c.json({ error: 'Not found.' }, 404)
+    const path = normalize(c.req.path.replace(/^\/api\/dev\/fixtures\//, '').replace(/\/$/, '/index.html'))
+    if (path.startsWith('..') || !/\.(html|json|opml|xml)$/.test(path)) return c.json({ error: 'Not found.' }, 404)
     await prepareFixtures()
     const body = await readFile(join(fixtureDir, path), 'utf8').catch(() => undefined)
     if (body === undefined) return c.json({ error: 'Not found.' }, 404)

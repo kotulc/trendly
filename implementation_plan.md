@@ -2,7 +2,7 @@
 
 Build Trendly as a lightweight host-site workspace and feed reader with a Pages CMS–style interface. The open repository supplies the host site's Markdown posts, drafts, media, and YAML configuration. Editing happens in an external editor or agent. Trendly commits publication changes on a GitHub branch, and the repository's existing Git and mndsite workflow handles deployment.
 
-The initial explorer, standalone mndsite feed and RSS export, and Trendly preview are implemented. The two apps build independently using matching copies of the portable feed view. Section 5 covers additional feed formats. Sections 6 and 8 add a hosted feed index with accounts, subscriptions, and reading signals. Section 7 plans a shared publication workflow for Markdown posts that stay at their original paths.
+The initial explorer, standalone mndsite feed and RSS export, and Trendly preview are implemented. The two apps build independently using matching copies of the portable feed view. Section 5 covers additional feed formats. Sections 6 and 8 add a hosted feed index with accounts, subscriptions, and reading signals. Section 7 plans a shared publication workflow for Markdown posts that stay at their original paths. Section 9 opens the index to any published site and adds mndsearch, a global search that mndsite sites can toggle.
 
 ## 1. Replace the authoring shell with a repository explorer
 
@@ -100,6 +100,33 @@ Implemented and verified locally; the deployed check on Vercel and Neon is in pr
 - **Implemented.** Detect replies and reposts from indexed posts that link to another indexed item. Cited sources count as reposts and links in the body count as replies. Signals from the same source are ignored.
 - **Implemented.** Rank search by aggregate bookmarks, likes, replies, and reposts per item and subscribers per source. Rank recommended feeds by recommending sources and subscribers.
 - **Implemented.** Opening an entry marks it read. **Show entries** offers **Unread**, and signed-in readers get **Bookmarks** and **Likes** views that include entries no longer in their feeds. Signed-out readers keep read state in the browser.
+
+## 9. Open the network and add mndsearch
+
+A loosely coupled publishing network. Each site stays static and self-hosted on any platform. A small Trendly service indexes published feeds and holds private user state. mndsearch is the service's global search, kept in this project while convenient.
+
+| Layer | Holds | Source of truth |
+|---|---|---|
+| Site | Posts, `feeds.yaml`, config | Site repository |
+| Published files | Feed, blogroll, `index.json` | Built from the repository; any static host |
+| Index | Sources, items, link graph, search | Cache, rebuilt by crawling published files |
+| User state | Accounts, subscriptions, read, bookmarks, likes | Service database (only data needing backup) |
+
+- **Participation contract.** A public site with a feed (JSON Feed 1.1, RSS, or Atom) discovered by `<link rel="alternate">`. mndsite meets it when `rss.site_url` is set. Optional: a blogroll in the feed (RSS `<source:blogroll>`, JSON Feed `_source.blogroll`), `_mndsite.index` pointing to `index.json`, and a ping or WebSub hub on deploy. External RSS, Atom, and social feeds are generic sources that posts can quote, repost, or reply to.
+- **Registration.** Register a source by site or feed URL; no repository or GitHub account required. Opening a repository in Trendly remains one way to register. The GitHub repository becomes one authoring adapter alongside local folders.
+- **Accounts.** Add Google and other Better Auth providers so sign-in does not depend on GitHub.
+- **Refresh on open.** Opening the reader refreshes the user's subscriptions older than a staleness window (about 15 minutes) with conditional requests. Pings and WebSub update a source immediately; the daily cron remains a fallback.
+- **Sync.** Signed-in read state, bookmarks, and likes follow the user across devices, and the reader resumes where they left off.
+- **Signals.** Actions stay private. Aggregate counts rank search and recommendations and are shown only at three or more. A public endorsement is a post that quotes or reposts the item.
+- **mndsearch, phase 1.** Global search covers published posts and feed items already in the index. The endpoint answers `GET ?q=` with a JSON result shape defined in mndsite's spec; Trendly is one implementer.
+- **mndsearch, phase 2.** Full-site search from a versioned `index.json` export: `{ version, site: { title, url, feed }, pages: [{ url, title, desc, date, tags, text, sections: [{ id, title, text }] }] }`. mndsite builds it from the same data as its own search and links it from `_mndsite.index`; its internal `site-meta.json` and `search-index.json` stay private to mndsite.
+- **mndsite search component.** Configured by an optional `search.global: <url>`.
+  - Without the setting, or when the service is unreachable, site search works as it does today.
+  - Search defaults to local. A distinctive toggle icon sits at the far right of the search bar whenever global search is available and lights with the accent color when global is on.
+  - Local results carry a subtle note that global search exists. Selecting it enables the toggle and outlines it with a short prompt explaining the mode.
+  - The chosen mode is remembered. Iterate on the note and prompt until they are unobtrusive.
+
+**Exit check.** Register a deployed mndsite site and an external RSS feed by URL without GitHub. Sign in with a non-GitHub provider, read items on one device, and resume on another. Publish a post, ping the service, and find it through mndsearch from a second mndsite site's global toggle. Stop the service and confirm the site's local search still works and the toggle degrades quietly.
 
 ## Later
 

@@ -1,6 +1,7 @@
 /** Trendly API routes, shared by the Vercel function and the local development server. */
 import { eq } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
+import { cors } from 'hono/cors'
 import { createMiddleware } from 'hono/factory'
 import { website } from '../src/repository.js'
 import { createAuth, providers } from './auth.js'
@@ -8,13 +9,13 @@ import { database, type Db } from './db.js'
 import { mountDevTools } from './devtools.js'
 import { fetchFeed, type Fetcher } from './fetch.js'
 import { commitChange, githubAccount, githubToken, installUrl } from './github.js'
-import { linkSource, pruneSources, refreshAge, refreshStale, RequestError } from './indexer.js'
+import { linkSource, pingSource, pruneSources, refreshAge, refreshStale, RequestError } from './indexer.js'
 import { requestLog } from './log.js'
 import {
   actionKind, listActions, listSubscriptions, recommendedFeeds, savedEntries, setAction, subscribe,
   subscribedSourceIds, unsubscribe,
 } from './reader.js'
-import { searchItems } from './search.js'
+import { globalSearch, searchItems } from './search.js'
 import { sources } from './schema.js'
 
 
@@ -99,6 +100,20 @@ export function createApp(services: () => Promise<Services> = defaultServices) {
     const scope = user ? 'subscriptions' : 'all'
     const results = await searchItems(db, { ...query, q: query.q ?? '', scope }, user)
     return c.json({ scope, results })
+  })
+
+  // mndsearch: public global search that any site can call; versioned so its shape can evolve.
+  app.get('/mndsearch', cors({ origin: '*', allowMethods: ['GET'] }), async c => {
+    const limit = Number(c.req.query('limit')) || 20
+    const results = await globalSearch(c.get('services').db, c.req.query('q') ?? '', limit)
+    return c.json({ version: 1, results }, 200, { 'Cache-Control': 'public, max-age=60' })
+  })
+
+  // A site's deploy pings its feed or site URL so the index refreshes without waiting for the schedule.
+  app.post('/ping', async c => {
+    const { db, fetcher } = c.get('services')
+    const source = await pingSource(db, (await json(c)).url, fetcher)
+    return c.json({ source: { url: source.url, fetchedAt: source.fetchedAt, error: source.error } })
   })
 
   app.get('/subscriptions', signedIn, async c =>

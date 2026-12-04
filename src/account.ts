@@ -120,10 +120,12 @@ export function useSubscriptions(userId: string | undefined) {
     void request<{ feeds: RecommendedFeed[] }>('recommendations').then(data => setRecommended(data.feeds), () => undefined)
   }
 
+  // Opening the reader refreshes stale subscriptions in the index, then reloads their status.
   useEffect(() => {
     setSubscriptions(undefined)
     setRecommended([])
-    void reload()
+    if (!userId) return
+    void reload().then(() => request('refresh', { method: 'POST' })).then(reload, () => undefined)
   }, [userId])
 
   return {

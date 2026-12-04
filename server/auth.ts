@@ -1,4 +1,4 @@
-/** Better Auth configuration: GitHub sign-in with sessions stored in the index database. */
+/** Better Auth configuration: GitHub and Google sign-in with sessions stored in the index database. */
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import type { Db } from './db.js'
@@ -8,11 +8,18 @@ import { account, session, user, verification } from './schema.js'
 
 export type Auth = ReturnType<typeof createAuth>
 
-// Sign-in providers with credentials in the environment; Google and Facebook can join this map later.
+// OAuth credentials from `<NAME>_CLIENT_ID` and `<NAME>_CLIENT_SECRET`, or undefined when unset.
+function credentials(name: string) {
+  const clientId = process.env[`${name}_CLIENT_ID`]
+  const clientSecret = process.env[`${name}_CLIENT_SECRET`]
+  return clientId && clientSecret ? { clientId, clientSecret } : undefined
+}
+
+// Sign-in providers with credentials in the environment.
 export function providers() {
-  const github = process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
-    ? { clientId: process.env.GITHUB_CLIENT_ID, clientSecret: process.env.GITHUB_CLIENT_SECRET } : undefined
-  return { ...(github && { github }) }
+  const github = credentials('GITHUB')
+  const google = credentials('GOOGLE')
+  return { ...(github && { github }), ...(google && { google }) }
 }
 
 export function createAuth(db: Db) {

@@ -8,7 +8,17 @@ export type SearchScope = 'subscriptions' | 'all'
 export type SearchQuery = { q: string; scope: SearchScope; tag?: string; media?: string; from?: string; to?: string }
 export type SearchResult = { entry: FeedEntry; excerpt: string }
 
-const limit = 50
+// mndsearch v1 result, in the shape mndsite's search specification documents.
+export type GlobalResult = {
+  url: string; title: string; site: { title: string; url: string }
+  summary?: string; date?: string; tags?: string[]
+}
+type Row = {
+  entry: FeedEntry; origin: string; excerpt: string; feed: string; site: string | null
+  title: string; date: string | null; tags: string[]
+}
+
+const maxResults = 50
 
 // Prefix-matches each word so partial queries find results while typing.
 export function tsQuery(query: string) {
@@ -20,12 +30,14 @@ function day(value: string | undefined) {
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ''
 }
 
-export async function searchItems(db: Db, query: SearchQuery, userId?: string): Promise<SearchResult[]> {
+// Matching items ranked by text match and aggregate signals, optionally limited to a user's subscriptions.
+async function rankedItems(db: Db, query: SearchQuery, userId?: string, limit = maxResults) {
   const terms = tsQuery(query.q)
   if (!terms) return []
   const scoped = query.scope === 'subscriptions' && userId
-  const found = await rows<{ entry: FeedEntry; origin: string; excerpt: string }>(db, sql`
-    SELECT i.entry, s.title AS origin,
+  return rows<Row>(db, sql`
+    SELECT i.entry, s.title AS origin, s.url AS feed, s.site_url AS site,
+      i.title, i.date, i.tags,
       ts_headline('english', i.summary || ' ' || left(i.body, 5000), q,
         'MaxWords=30, MinWords=12, MaxFragments=2, FragmentDelimiter=" … ", StartSel="", StopSel=""') AS excerpt
     FROM items i JOIN sources s ON s.id = i.source_id, to_tsquery('english', ${terms}::text) q
@@ -42,7 +54,22 @@ export async function searchItems(db: Db, query: SearchQuery, userId?: string): 
           WHERE l.url = i.url AND o.source_id <> i.source_id)
       + 0.5 * (SELECT count(*) FROM subscriptions u WHERE u.source_id = i.source_id))) DESC,
       i.date DESC NULLS LAST, i.id
-    LIMIT ${limit}
+    LIMIT ${Math.max(1, Math.min(Math.trunc(limit), maxResults))}
   `)
+}
+
+export async function searchItems(db: Db, query: SearchQuery, userId?: string): Promise<SearchResult[]> {
+  const found = await rankedItems(db, query, userId)
   return found.map(row => ({ entry: { ...row.entry, origin: row.origin || row.entry.origin }, excerpt: row.excerpt }))
+}
+
+// Searches every indexed source for the public mndsearch endpoint; items without a permalink are skipped.
+export async function globalSearch(db: Db, q: string, limit: number): Promise<GlobalResult[]> {
+  const found = await rankedItems(db, { q, scope: 'all' }, undefined, limit)
+  return found.flatMap(row => row.entry.href ? [{
+    url: row.entry.href, title: row.title,
+    site: { title: row.origin || row.entry.origin || '', url: row.site ?? new URL(row.feed).origin + '/' },
+    summary: row.excerpt || undefined, date: row.date?.slice(0, 10) || undefined,
+    tags: row.tags.length ? row.tags : undefined,
+  }] : [])
 }

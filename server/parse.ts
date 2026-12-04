@@ -13,6 +13,7 @@ export type ParsedSource = {
 export type Outbound = Map<string, 'reply' | 'repost'>
 
 const sourceNamespace = 'http://source.scripting.com/'
+const feedTypes = ['application/feed+json', 'application/rss+xml', 'application/atom+xml']
 const maxLinks = 50
 const maxRecommendations = 100
 let dom: Promise<{ document: Document; parser: DOMParser }> | undefined
@@ -86,6 +87,18 @@ export async function parseSource(raw: string, url: string): Promise<ParsedSourc
   const name = info.title || new URL(url).hostname
   const { format, entries } = parseFeed(raw, { name, url }, document, parser)
   return { ...info, title: name, format, entries }
+}
+
+// Feed URL advertised by a page's `<link rel="alternate">`, preferring JSON Feed, then RSS, then Atom.
+export async function discoverFeed(html: string, base: string) {
+  const { parser } = await window()
+  const page = parser.parseFromString(html, 'text/html')
+  const links = Array.from(page.querySelectorAll('link[rel~="alternate"][href]'))
+  for (const type of feedTypes) {
+    const link = links.find(node => node.getAttribute('type')?.toLowerCase() === type)
+    const url = absolute(link?.getAttribute('href'), base)
+    if (url && /^https?:/.test(url)) return url
+  }
 }
 
 // Feed URLs from OPML outlines, including nested folders.

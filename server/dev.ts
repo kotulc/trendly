@@ -51,6 +51,10 @@ console.log([
   `  GitHub login:  ${process.env.GITHUB_CLIENT_ID
     ? `enabled (callback ${origin}/api/auth/callback/github)`
     : 'off (set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env)'}`,
+  `  Google login:  ${process.env.GOOGLE_CLIENT_ID
+    ? `enabled (callback ${origin}/api/auth/callback/google)`
+    : 'off (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env)'}`,
+  `  mndsearch:     ${origin}/api/mndsearch?q=<query>`,
 ].join('\n'))
 
 process.once('SIGINT', () => void vite.close().then(() => localDb?.stop()).then(() => process.exit(0)))
