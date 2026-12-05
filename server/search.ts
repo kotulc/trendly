@@ -38,7 +38,8 @@ async function rankedItems(db: Db, query: SearchQuery, userId?: string, limit = 
   return rows<Row>(db, sql`
     SELECT i.entry, s.title AS origin, s.url AS feed, s.site_url AS site,
       i.title, i.date, i.tags,
-      ts_headline('english', i.summary || ' ' || left(i.body, 5000), q,
+      -- Bodies often repeat the summary, so it is removed from the body before excerpting.
+      ts_headline('english', i.summary || ' ' || replace(left(i.body, 5000), i.summary, ''), q,
         'MaxWords=30, MinWords=12, MaxFragments=2, FragmentDelimiter=" … ", StartSel="", StopSel=""') AS excerpt
     FROM items i JOIN sources s ON s.id = i.source_id, to_tsquery('english', ${terms}::text) q
     WHERE i.search @@ q
@@ -69,7 +70,7 @@ export async function globalSearch(db: Db, q: string, limit: number): Promise<Gl
   return found.flatMap(row => row.entry.href ? [{
     url: row.entry.href, title: row.title,
     site: { title: row.origin || row.entry.origin || '', url: row.site ?? new URL(row.feed).origin + '/' },
-    summary: row.excerpt || undefined, date: row.date?.slice(0, 10) || undefined,
+    summary: row.excerpt.replace(/\s+/g, ' ').trim() || undefined, date: row.date?.slice(0, 10) || undefined,
     tags: row.tags.length ? row.tags : undefined,
   }] : [])
 }

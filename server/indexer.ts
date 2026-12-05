@@ -160,8 +160,12 @@ export async function linkSource(db: Db,
 export async function pingSource(db: Db, url: unknown, fetcher: Fetcher = fetchFeed) {
   const address = website(url)
   if (!address) throw new RequestError('Send the site or feed URL.')
-  const [source] = await db.select().from(sources)
+  let [source] = await db.select().from(sources)
     .where(or(eq(sources.url, address), eq(sources.siteUrl, address))).limit(1)
+
+  // A page URL that is not a known feed or home page matches the feed it advertises.
+  const feed = source ? undefined : await siteFeed(address, fetcher)
+  if (feed) [source] = await db.select().from(sources).where(eq(sources.url, feed))
   if (!source) throw new RequestError('The site is not indexed. Add its feed in Trendly first.', 404)
   const recent = source.fetchedAt && Date.now() - source.fetchedAt.getTime() < refreshAge.ping
   return recent ? source : refreshSource(db, source, fetcher)

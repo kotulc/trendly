@@ -12,3 +12,6 @@ dist/
 # Tooling
 *.log
 .DS_Store
+
+.vercel
+.env*.local
